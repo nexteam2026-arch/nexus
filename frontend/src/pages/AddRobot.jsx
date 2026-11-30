@@ -1,20 +1,22 @@
+
 import { useState } from 'react'
 import { ArrowLeft, QrCode } from 'lucide-react'
 import logo from '/imgs/logo.png'
 
 export default function AddRobot({ onBack }) {
-  const [robotId, setRobotId] = useState('NEX001')
+  const [nexId, setNexId] = useState('NEX001')
   const [message, setMessage] = useState('')
 
   function submit(e) {
     e.preventDefault()
-    setMessage('Robot verification is not connected to the NEXUS backend yet.')
+    setMessage('NEX ID verification is not connected to the NEXUS backend yet.')
   }
 
   return (
     <main className="auth-screen robot-connect-screen">
       <section className="auth-wrap robot-connect-wrap">
         <div className="auth-card robot-connect-card">
+
           {onBack && (
             <button className="robot-back auth-back" onClick={onBack} type="button">
               <ArrowLeft size={17} /> Back
@@ -33,33 +35,50 @@ export default function AddRobot({ onBack }) {
 
           <div className="robot-qr-panel">
             <QrCode size={43} strokeWidth={2} />
-            <h2>Scan Robot QR Code</h2>
+            <h2>Scan NEXUS QR Code</h2>
             <p>Scan the QR code attached to your robot</p>
             <button
               type="button"
               className="robot-scan-btn"
-              onClick={() => setMessage('QR scanning will be enabled when the robot QR scanner is integrated.')}
+              onClick={() => setMessage('QR scanning will be enabled when the NEXUS QR scanner is integrated.')}
             >
               SCAN QR CODE
             </button>
           </div>
 
-          <div className="robot-or-divider"><span>OR ENTER MANUALLY</span></div>
+          <div className="robot-or-divider">
+            <span>OR ENTER MANUALLY</span>
+          </div>
 
           <form className="robot-connect-form" onSubmit={submit}>
             <label className="auth-field">
-              <span>Robot ID</span>
+              <span>NEX ID</span>
               <span className="auth-input-wrap">
-                <input value={robotId} onChange={e => setRobotId(e.target.value)} placeholder="Enter Robot ID" required />
+                <input
+                  value={nexId}
+                  onChange={e => setNexId(e.target.value)}
+                  placeholder="Enter NEX ID"
+                  required
+                />
               </span>
             </label>
 
+            {message && (
+              <p className="robot-form-message" role="status">
+                {message}
+              </p>
+            )}
 
-            {message && <p className="robot-form-message" role="status">{message}</p>}
-            <button className="auth-submit robot-verify-btn" type="submit">VERIFY ROBOT <ArrowLeft size={17} style={{ transform: 'rotate(180deg)' }} /></button>
+            <button className="auth-submit robot-verify-btn" type="submit">
+              VERIFY NEX ID
+              <ArrowLeft size={17} style={{ transform: 'rotate(180deg)' }} />
+            </button>
           </form>
         </div>
-        <p className="auth-foot">NEXUS CONTROL SYSTEM <span>•</span> ROBOT REGISTRATION</p>
+
+        <p className="auth-foot">
+          NEXUS CONTROL SYSTEM <span>•</span> ROBOT REGISTRATION
+        </p>
       </section>
     </main>
   )
