@@ -1,4 +1,12 @@
-node_modules/
-dist/
+# Environment variables
 .env
-.env.*
+.env.local
+.env.development
+.env.production
+backend/.env
+
+# Dependencies
+node_modules/
+
+# Build files
+dist/
