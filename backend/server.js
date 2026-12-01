@@ -33,6 +33,73 @@ app.set('json replacer', (key, value) =>
   typeof value === 'bigint' ? value.toString() : value
 )
 
+// ========================================
+// LIVE SENSOR MONITORING
+// ========================================
+
+let latestSensorData = {
+  gas: null,
+  flame: null,
+  gasAlert: null,
+  gasReady: false,
+  updatedAt: null
+};
+
+// Receive sensor readings from ESP32
+
+app.post('/api/sensors', requireDevice, (req, res) => {
+
+  const {
+    gas,
+    flame,
+    gasAlert,
+    gasReady
+  } = req.body;
+
+  if (
+    !Number.isInteger(gas) ||
+    gas < 0 ||
+    gas > 4095 ||
+    typeof flame !== 'boolean' ||
+    typeof gasAlert !== 'boolean' ||
+    typeof gasReady !== 'boolean'
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid sensor data'
+    });
+  }
+
+  latestSensorData = {
+    gas,
+    flame,
+    gasAlert,
+    gasReady,
+    updatedAt: new Date().toISOString()
+  };
+
+  res.status(200).json({
+    success: true,
+    message: 'Sensor data updated'
+  });
+});
+
+// Send latest readings to dashboard
+
+app.get('/api/sensors/latest', requireAuth, (req, res) => {
+
+  const online =
+    latestSensorData.updatedAt !== null &&
+    Date.now() -
+    new Date(latestSensorData.updatedAt).getTime()
+    < 5000;
+
+  res.json({
+    ...latestSensorData,
+    online
+  });
+});
+
 // ==============================
 // AUTHENTICATION MIDDLEWARE
 // ==============================

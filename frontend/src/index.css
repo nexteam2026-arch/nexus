@@ -1657,3 +1657,81 @@ main { min-width: 0; }
 .text-critical {
   color: var(--critical);
 }
+
+/* NEXUS LIVE HAZARD MONITORING */
+
+.hazard-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid;
+  border-radius: 14px;
+  flex-wrap: wrap;
+}
+
+.hazard-banner-content {
+  flex: 1;
+  min-width: 180px;
+}
+
+.hazard-banner-content strong {
+  font-size: 16px;
+  letter-spacing: 0.5px;
+}
+
+.hazard-banner-content p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.sensor-live-status {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sensor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+  font-size: 12px;
+}
+
+.flame-monitor {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  min-height: 190px;
+  text-align: center;
+}
+
+.flame-monitor strong {
+  font-size: 19px;
+  letter-spacing: 1px;
+}
+
+.flame-monitor span {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.hazard-pulse {
+  animation: hazardPulse 1s infinite;
+}
+
+@keyframes hazardPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.45;
+    transform: scale(1.08);
+  }
+}
