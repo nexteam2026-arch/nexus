@@ -11,7 +11,7 @@ import {
 import { Panel, Sparkline, time } from '../components/ui'
 
 const API_URL =
-  import.meta.env.VITE_API_URL || 'http://localhost:5000'
+  import.meta.env.VITE_API_URL || `http://${window.location.hostname}:5000`
 
 const GAS_LIMIT = 3000
 const MAX_HISTORY = 60
