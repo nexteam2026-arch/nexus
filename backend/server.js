@@ -1187,42 +1187,45 @@ app.get('/api/attendance', async (req, res) => {
 // HAZARD ALERTS
 // ==============================
 
-app.post('/api/hazards', async (req, res) => {
+const hazardRequests = new Map()
+
+app.post('/api/hazards', requireDevice, async (req, res) => {
+  const { level = 'critical', message, eventId } = req.body ?? {}
+  if (typeof message !== 'string' || !message.trim() || message.length > 255 ||
+      typeof level !== 'string' || !level.trim() || level.length > 24 ||
+      (eventId !== undefined && (typeof eventId !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}$/i.test(eventId)))) {
+    return res.status(400).json({ message: 'Invalid hazard alert' })
+  }
   try {
-
-    const {
-      level = 'critical',
-      message
-    } = req.body
-
-    if (!message) {
-      return res.status(400).json({
-        message: 'Alert message is required'
-      })
+    const now = Date.now()
+    for (const [id, entry] of hazardRequests) {
+      if (entry.done && now - entry.time > 86400000) hazardRequests.delete(id)
     }
-
-    await pool.query(
-      `INSERT INTO hazard_alerts
-       (level, message)
-       VALUES (?, ?)`,
+    const existing = eventId && hazardRequests.get(eventId)
+    if (existing) {
+      await existing.promise
+      return res.json({ success: true, message: 'Hazard already recorded' })
+    }
+    const promise = pool.query(
+      'INSERT INTO hazard_alerts (level, message) VALUES (?, ?)',
       [level, message]
     )
-
+    const entry = { promise, time: now, done: false }
+    if (eventId) hazardRequests.set(eventId, entry)
+    try {
+      await promise
+      entry.done = true
+      entry.time = Date.now()
+    } catch (error) {
+      if (eventId) hazardRequests.delete(eventId)
+      throw error
+    }
     console.log(`[HAZARD] ${message}`)
-
-    res.status(201).json({
-      success: true,
-      message: 'Hazard alert recorded'
-    })
-
+    res.status(201).json({ success: true, message: 'Hazard alert recorded' })
   } catch (error) {
-
     console.error('[HAZARD ERROR]', error)
-
-    res.status(500).json({
-      message: 'Failed to record hazard'
-    })
-
+    res.status(500).json({ message: 'Failed to record hazard' })
   }
 })
 
