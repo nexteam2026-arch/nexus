@@ -1518,5 +1518,4 @@ export function Attendance({ attendance = [] }) {
     </>
 
   )
-
 }
