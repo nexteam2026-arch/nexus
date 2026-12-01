@@ -1,4 +1,10 @@
+node_modules/
+dist/
+
+# Environment variables
 .env
 .env.*
-!.env.example
-node_modules/
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
