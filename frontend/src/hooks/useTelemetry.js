@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   API,
@@ -8,6 +7,7 @@ import {
   deriveState,
   fetchRobotStatus,
 } from './telemetryConfig'
+
 import { useBattery } from './useBattery'
 import { useGasFlame } from './useGasFlame'
 import { useCamera } from './useCamera'
@@ -16,7 +16,8 @@ import { useAttendance } from './useAttendance'
 export { STATE_COPY, GAS_LIMIT }
 
 export function useTelemetry() {
-  // Restore the previously selected mode when the page loads
+
+  // Restore previously selected mode
   const [mode, setModeState] = useState(() => {
     const savedMode = localStorage.getItem('nexus-mode')
 
@@ -25,19 +26,20 @@ export function useTelemetry() {
       : 'house'
   })
 
-  const [online, setOnline] = useState(true)
   const [distance, setDistance] = useState(120)
   const [ir, setIr] = useState([0, 1, 0])
   const [events, setEvents] = useState([])
+
   const wasHazard = useRef(false)
   const seenAlertIds = useRef(new Set())
 
+  // Event logging
   const log = useCallback(
     (level, message) =>
       setEvents((e) => [
         {
           id: globalThis.crypto?.randomUUID?.() ??
-      `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            `${Date.now()}-${Math.random().toString(36).slice(2)}`,
           level,
           message,
           time: new Date(),
@@ -47,107 +49,199 @@ export function useTelemetry() {
     []
   )
 
-  const { battery, voltage, syncBattery, simulateBatteryTick } = useBattery(82)
+  // Battery
+  const {
+    battery,
+    voltage,
+    syncBattery,
+    simulateBatteryTick
+  } = useBattery(82)
 
+  // Real-time ESP32 sensors
   const {
     gas,
     flame,
     gasHistory,
+    sensorOnline,
     isGasDetected,
     isFlameDetected,
     hazardDetected,
     syncGasFlame,
   } = useGasFlame(180, false)
 
-  const { camUrl, syncCamera } = useCamera()
-  const { attendance, syncAttendance, tapCard } = useAttendance(log)
+  // Actual ESP32 connection status
+  const online = sensorOnline
 
-  const state = deriveState({ gas, flame, distance })
+  // Camera
+  const {
+    camUrl,
+    syncCamera
+  } = useCamera()
 
+  // Attendance
+  const {
+    attendance,
+    syncAttendance,
+    tapCard
+  } = useAttendance(log)
+
+  const state = deriveState({
+    gas,
+    flame,
+    distance
+  })
+
+  // Backend polling
   useEffect(() => {
-    const tick = async () => {
-      if (API) {
-        try {
-          const data = await fetchRobotStatus()
-          setOnline(true)
 
-          // Do NOT overwrite the saved mode from backend polling
-          if (typeof data.distance === 'number') setDistance(data.distance)
-          if (Array.isArray(data.ir)) setIr(data.ir)
+    const tick = async () => {
+
+      if (API) {
+
+        try {
+
+          const data = await fetchRobotStatus()
+
+          // Do not overwrite saved mode
+          if (typeof data.distance === 'number') {
+            setDistance(data.distance)
+          }
+
+          if (Array.isArray(data.ir)) {
+            setIr(data.ir)
+          }
 
           syncBattery(data.battery)
           syncGasFlame(data)
           syncCamera(data.camUrl)
           syncAttendance(data.attendance)
 
-          // Only add backend alerts that correspond to active gas/flame
-          // and haven't been logged yet
-          if (Array.isArray(data.alerts) && data.alerts.length > 0) {
+          // Backend alert history
+          if (
+            Array.isArray(data.alerts) &&
+            data.alerts.length > 0
+          ) {
+
             const freshAlerts = data.alerts
-              .filter((a) => !seenAlertIds.current.has(a.id))
+              .filter(
+                (a) => !seenAlertIds.current.has(a.id)
+              )
               .map((a) => {
+
                 seenAlertIds.current.add(a.id)
+
                 return {
                   ...a,
                   level: a.level || 'critical',
-                  time: a.time ? new Date(a.time) : new Date(),
+                  time: a.time
+                    ? new Date(a.time)
+                    : new Date(),
                 }
+
               })
 
             if (freshAlerts.length > 0) {
+
               setEvents((existing) =>
                 [...freshAlerts, ...existing].slice(0, 60)
               )
+
             }
+
           }
-        } catch {
-          setOnline(false)
+
+        } catch (error) {
+
+          console.error(
+            'NEXUS telemetry connection:',
+            error.message
+          )
+
         }
 
         return
+
       }
 
-      // Safe baseline fallback when no API is configured
+      // Existing fallback
       simulateBatteryTick()
       setDistance(rnd(40, 160))
       setIr([0, 1, 0])
+
     }
 
     tick()
+
     const id = setInterval(tick, 1500)
 
     return () => clearInterval(id)
-  }, [syncBattery, syncGasFlame, syncCamera, syncAttendance, simulateBatteryTick])
 
-  // Notify ONLY when gas or flame sensor crosses into detection
+  }, [
+    syncBattery,
+    syncGasFlame,
+    syncCamera,
+    syncAttendance,
+    simulateBatteryTick
+  ])
+
+  // Hazard notifications
   useEffect(() => {
+
     if (hazardDetected && !wasHazard.current) {
+
       if (isFlameDetected && isGasDetected) {
+
         log(
           'critical',
-          `Flame and high gas (${Math.round(gas)} ppm) detected by robot sensors.`
+          `Flame and high gas (${Math.round(gas)} ADC) detected by robot sensors.`
         )
+
       } else if (isFlameDetected) {
-        log('critical', 'Flame detected by robot sensor.')
+
+        log(
+          'critical',
+          'Flame detected by robot sensor.'
+        )
+
       } else if (isGasDetected) {
-        log('critical', `Gas leak detected (${Math.round(gas)} ppm, limit ${GAS_LIMIT}).`)
+
+        log(
+          'critical',
+          `Gas leak detected (${Math.round(gas)} ADC).`
+        )
+
       }
+
     }
 
     wasHazard.current = hazardDetected
-  }, [hazardDetected, isFlameDetected, isGasDetected, gas, log])
 
-  // Save mode whenever the user changes it
+  }, [
+    hazardDetected,
+    isFlameDetected,
+    isGasDetected,
+    gas,
+    log
+  ])
+
+  // Save selected robot mode
   const setMode = (nextMode) => {
-    if (nextMode !== 'house' && nextMode !== 'office') return
+
+    if (
+      nextMode !== 'house' &&
+      nextMode !== 'office'
+    ) return
 
     localStorage.setItem('nexus-mode', nextMode)
+
     setModeState(nextMode)
 
     log('info', `Switched to ${nextMode} mode.`)
+
   }
 
   return {
+
     t: {
       mode,
       online,
@@ -160,11 +254,14 @@ export function useTelemetry() {
       camUrl,
       state,
     },
+
     gasHistory,
     events,
     attendance,
     tapCard,
     setMode,
     GAS_LIMIT,
+
   }
+
 }
