@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from 'react'
 
 import {
@@ -14,6 +13,8 @@ import { useTelemetry } from './hooks/useTelemetry'
 
 import Dashboard from './pages/Dashboard'
 import Auth from './pages/Auth'
+import Welcome from './pages/Welcome'
+import AddRobot from './pages/AddRobot'
 import { Warnings } from './pages/warning'
 import { CameraPage } from './pages/Camera'
 import { Attendance } from './pages/Attendance'
@@ -31,42 +32,14 @@ const NAV = [
   ['about', 'About us', Info],
 ]
 
-const VALID_PAGES = [
-  'dashboard',
-  'warning',
-  'camera',
-  'attendance',
-  'about'
-]
-
 export default function App() {
 
   // ==============================
-  // ROBOT TELEMETRY
+  // CURRENT PAGE
   // ==============================
 
-  const d = useTelemetry()
-  const { t } = d
-
-  // ==============================
-  // CURRENT PAGE - RESTORE SAVED PAGE
-  // ==============================
-
-  const [page, setPage] = useState(() => {
-    const savedPage = localStorage.getItem('nexus-page')
-
-    return VALID_PAGES.includes(savedPage)
-      ? savedPage
-      : 'dashboard'
-  })
-
-  // ==============================
-  // SAVE PAGE WHENEVER IT CHANGES
-  // ==============================
-
-  useEffect(() => {
-    localStorage.setItem('nexus-page', page)
-  }, [page])
+  const [page, setPage] = useState('dashboard')
+  const [entryPage, setEntryPage] = useState('welcome')
 
   // ==============================
   // AUTHENTICATION
@@ -149,8 +122,16 @@ export default function App() {
     setCurrentUser(null)
     setAuthenticated(false)
     setPage('dashboard')
+    setEntryPage('welcome')
 
   }
+
+  // ==============================
+  // ROBOT TELEMETRY
+  // ==============================
+
+  const d = useTelemetry()
+  const { t } = d
 
   // ==============================
   // ATTENDANCE ACCESS CONTROL
@@ -204,7 +185,20 @@ export default function App() {
   // ==============================
 
   if (!authenticated) {
-    return <Auth onLogin={login} />
+    if (entryPage === 'login') {
+      return <Auth onLogin={login} onBack={() => setEntryPage('welcome')} />
+    }
+
+    if (entryPage === 'add-robot') {
+      return <AddRobot onBack={() => setEntryPage('welcome')} />
+    }
+
+    return (
+      <Welcome
+        onLogin={() => setEntryPage('login')}
+        onAddRobot={() => setEntryPage('add-robot')}
+      />
+    )
   }
 
   // ==============================
