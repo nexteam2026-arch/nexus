@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   API,
   GAS_LIMIT,
-  STATE_COPY,
   rnd,
   deriveState,
   fetchRobotStatus,
@@ -13,7 +12,7 @@ import { useGasFlame } from './useGasFlame'
 import { useCamera } from './useCamera'
 import { useAttendance } from './useAttendance'
 
-export { STATE_COPY, GAS_LIMIT }
+export { GAS_LIMIT }
 
 export function useTelemetry() {
 

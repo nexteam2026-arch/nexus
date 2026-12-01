@@ -1,5 +1,3 @@
-import { STATE_COPY } from '../hooks/useTelemetry'
-
 export default function RobotHero({ state }) {
   return (
     <div className={`hero hero-${state}`}>
@@ -20,7 +18,7 @@ export default function RobotHero({ state }) {
         </svg>
         <div className="floor" />
       </div>
-      <div className="hero-caption"><i />{STATE_COPY[state]}</div>
+      
     </div>
   )
 }
