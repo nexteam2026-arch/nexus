@@ -36,7 +36,8 @@ export function useTelemetry() {
     (level, message) =>
       setEvents((e) => [
         {
-          id: crypto.randomUUID(),
+          id: globalThis.crypto?.randomUUID?.() ??
+      `${Date.now()}-${Math.random().toString(36).slice(2)}`,
           level,
           message,
           time: new Date(),
