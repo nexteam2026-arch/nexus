@@ -257,7 +257,7 @@ export default function App() {
         </nav>
 
         <small className="ver">
-          v 1.0.0
+          v 2.2.0
         </small>
 
       </aside>
