@@ -10,6 +10,7 @@ import {
 import { Panel, Badge, Ring } from '../components/ui'
 import RobotHero from '../components/RobotHero'
 
+
 export default function Dashboard({ t, setMode, userMode }) {
   const low = t.battery < 20
 

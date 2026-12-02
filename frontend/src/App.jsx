@@ -20,6 +20,7 @@ import { Warnings } from './pages/warning'
 import { CameraPage } from './pages/Camera'
 import { Attendance } from './pages/Attendance'
 import { About } from './pages/About'
+import { Profile } from './components/Profile'
 
 // ==============================
 // NAVIGATION ITEMS
@@ -35,6 +36,9 @@ const NAV = [
 
 export default function App() {
 
+   //======================================
+  //profile window
+  const [profileOpen, setProfileOpen] = useState(false)
   // ==============================
   // CURRENT PAGE
   // ==============================
@@ -353,30 +357,36 @@ export default function App() {
 
             </button>
 
-            {/* USER DETAILS */}
+           {/* USER DETAILS + PROFILE TRIGGER */}
+            <button
+              type="button"
+              className="profile-btn"
+              onClick={() => setProfileOpen(true)}
+              title="Edit profile"
+            >
+              <div className="user">
+                <strong>
+                  {currentUser?.fullName || currentUser?.nexId || 'NEXUS User'}
+                </strong>
+                <span>
+                  {accountMode === 'office' ? 'Office' : 'Home'}
+                </span>
+              </div>
 
-            <div className="user">
+              <div className="avatar">
+                {(currentUser?.fullName || currentUser?.nexId || 'NX')
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </div>
+            </button>
 
-              <strong>
-                {currentUser?.nexId || 'NEXUS User'}
-              </strong>
-
-              <span>
-                {accountMode === 'office' ? 'Office' : 'Home'}
-              </span>
-
-            </div>
-
-            {/* USER AVATAR */}
-
-            <div className="avatar">
-
-              {(currentUser?.nexId || 'NX')
-                .slice(0, 2)
-                .toUpperCase()}
-
-            </div>
-
+            <Profile
+              open={profileOpen}
+              user={currentUser}
+              apiUrl={API_URL}
+              onClose={() => setProfileOpen(false)}
+              onSave={(nextUser) => setCurrentUser(nextUser)}
+            />
             {/* LOGOUT BUTTON */}
 
             <button

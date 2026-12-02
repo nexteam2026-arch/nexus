@@ -1217,6 +1217,95 @@ app.post(
   }
 )
 
+//================================
+// Profile API
+//================================
+app.patch('/api/auth/profile', requireAuth, async (req, res) => {
+  try {
+    const userId = req.user.id
+    const rawUsername = (
+      req.body.username ??
+      req.body.fullName ??
+      req.body.name ??
+      ''
+    ).trim()
+    const { currentPassword, newPassword } = req.body
+
+    if (!rawUsername) {
+      return res.status(400).json({ message: 'Username is required.' })
+    }
+
+    const rows = await pool.query(
+      `SELECT id, nex_id, username, password
+       FROM users
+       WHERE id = ?
+       LIMIT 1`,
+      [userId]
+    )
+
+    const dbUser = rows?.[0]
+    if (!dbUser) {
+      return res.status(404).json({ message: 'User not found.' })
+    }
+
+    const updates = ['username = ?']
+    const params = [rawUsername]
+
+    if (newPassword) {
+      if (!currentPassword) {
+        return res.status(400).json({
+          message: 'Current password is required to set a new password.'
+        })
+      }
+
+      const isValidCurrent = await bcrypt.compare(
+        currentPassword,
+        dbUser.password
+      )
+
+      if (!isValidCurrent) {
+        return res.status(401).json({
+          message: 'Current password is incorrect.'
+        })
+      }
+
+      const nextHash = await bcrypt.hash(newPassword, 10)
+      updates.push('password = ?')
+      params.push(nextHash)
+    }
+
+    params.push(userId)
+
+    await pool.query(
+      `UPDATE users SET ${updates.join(', ')} WHERE id = ?`,
+      params
+    )
+
+    const updatedRows = await pool.query(
+      `SELECT id, nex_id, username
+       FROM users
+       WHERE id = ?
+       LIMIT 1`,
+      [userId]
+    )
+
+    const updated = updatedRows[0]
+
+    return res.json({
+      success: true,
+      user: {
+        id: String(updated.id),
+        nexId: updated.nex_id,
+        fullName: updated.username,
+        name: updated.username,
+        username: updated.username,
+      },
+    })
+  } catch (error) {
+    console.error('[PROFILE UPDATE ERROR]', error)
+    return res.status(500).json({ message: 'Failed to update profile.' })
+  }
+})
 // ==============================
 // LEGACY ATTENDANCE API
 // ==============================
