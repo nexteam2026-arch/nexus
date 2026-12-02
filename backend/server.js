@@ -130,34 +130,36 @@ function requireAuth(req, res, next) {
 
 async function requireAdmin(req, res, next) {
   try {
+    const adminNexId = String(process.env.ADMIN_NEX_ID || '').trim().toUpperCase()
+    const userNexId = String(req.user?.nexId || '').trim().toUpperCase()
+
+    if (!adminNexId || !userNexId || userNexId !== adminNexId) {
+      return res.status(403).json({
+        message: 'Administrator access required'
+      })
+    }
+
+    // Confirm the account still exists in the current database.
     const rows = await pool.query(
-      `SELECT role, is_active
-       FROM users
-       WHERE id = ?
-       LIMIT 1`,
-      [req.user.id]
+      `SELECT id FROM users WHERE id = ? AND nex_id = ? LIMIT 1`,
+      [req.user.id, userNexId]
     )
 
-    if (
-      !rows.length ||
-      Number(rows[0].is_active) !== 1 ||
-      rows[0].role !== 'admin'
-    ) {
+    if (!rows.length) {
       return res.status(403).json({
         message: 'Administrator access required'
       })
     }
 
     next()
-
   } catch (error) {
     console.error('[ADMIN ERROR]', error)
-
     res.status(500).json({
       message: 'Failed to verify administrator'
     })
   }
 }
+
 
 // ==============================
 // RFID DEVICE AUTHENTICATION
@@ -218,8 +220,7 @@ app.get('/api/health', async (req, res) => {
 
 app.post('/api/auth/login', async (req, res) => {
   try {
-
-    const { nexId, password } = req.body
+    const { nexId, password } = req.body ?? {}
 
     if (
       typeof nexId !== 'string' ||
@@ -232,14 +233,33 @@ app.post('/api/auth/login', async (req, res) => {
       })
     }
 
+    const normalizedNexId = nexId.trim().toUpperCase()
+
+    console.log('[LOGIN ATTEMPT]', {
+      nexId: normalizedNexId,
+      passwordReceived: Boolean(password)
+    })
+
+    // Match the real schema: users(id, nex_id, username, password)
+    // and robots(id, nex_id, mode).
     const rows = await pool.query(
-      `SELECT id, nex_id, full_name,
-              password_hash, role, is_active
-       FROM users
-       WHERE nex_id = ?
+      `SELECT
+         u.id,
+         u.nex_id,
+         u.username,
+         u.password,
+         r.mode
+       FROM users u
+       INNER JOIN robots r ON r.nex_id = u.nex_id
+       WHERE UPPER(u.nex_id) = ?
        LIMIT 1`,
-      [nexId.trim()]
+      [normalizedNexId]
     )
+
+    console.log('[LOGIN LOOKUP]', {
+  nexId: normalizedNexId,
+  rowsFound: rows.length
+})
 
     if (!rows.length) {
       return res.status(401).json({
@@ -248,11 +268,13 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     const user = rows[0]
+    const validPassword = await bcrypt.compare(password, user.password)
 
-    const validPassword = await bcrypt.compare(
-      password,
-      user.password_hash
-    )
+    console.log('[PASSWORD CHECK]', {
+      userFound: Boolean(user),
+      passwordValid: validPassword,
+      mode: user.mode
+    })
 
     if (!validPassword) {
       return res.status(401).json({
@@ -260,48 +282,49 @@ app.post('/api/auth/login', async (req, res) => {
       })
     }
 
-    if (Number(user.is_active) !== 1) {
+    const mode = String(user.mode || '')
+    if (!['Office', 'Home'].includes(mode)) {
+      console.error('[AUTH ERROR] Invalid robot mode for:', user.nex_id)
       return res.status(403).json({
-        message: 'Your account is inactive.'
+        message: 'Your robot mode is not configured correctly.'
       })
     }
+
+    const adminNexId = String(process.env.ADMIN_NEX_ID || '').trim().toUpperCase()
+    const role = normalizedNexId === adminNexId ? 'admin' : 'user'
 
     const token = jwt.sign(
       {
         id: String(user.id),
         nexId: user.nex_id,
-        role: user.role
+        username: user.username,
+        mode,
+        role
       },
       process.env.JWT_SECRET,
-      {
-        expiresIn: '24h'
-      }
+      { expiresIn: '24h' }
     )
 
-    console.log(
-      `[AUTH] Login successful: ${user.nex_id}`
-    )
+    console.log(`[AUTH] Login successful: ${user.nex_id} (${mode})`)
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Login successful',
       token,
       user: {
         id: String(user.id),
         nexId: user.nex_id,
-        fullName: user.full_name,
-        role: user.role
+        username: user.username,
+        fullName: user.username,
+        mode,
+        role
       }
     })
-
   } catch (error) {
-
     console.error('[AUTH ERROR]', error)
-
-    res.status(500).json({
+    return res.status(500).json({
       message: 'Authentication server error.'
     })
-
   }
 })
 
@@ -311,45 +334,106 @@ app.post('/api/auth/login', async (req, res) => {
 
 app.get('/api/auth/me', requireAuth, async (req, res) => {
   try {
-
     const rows = await pool.query(
-      `SELECT id, nex_id, full_name,
-              role, is_active
-       FROM users
-       WHERE id = ?
+      `SELECT u.id, u.nex_id, u.username, r.mode
+       FROM users u
+       INNER JOIN robots r ON r.nex_id = u.nex_id
+       WHERE u.id = ?
        LIMIT 1`,
       [req.user.id]
     )
 
-    if (
-      !rows.length ||
-      Number(rows[0].is_active) !== 1
-    ) {
+    if (!rows.length) {
       return res.status(401).json({
         message: 'Invalid user session'
       })
     }
 
     const user = rows[0]
+    const adminNexId = String(process.env.ADMIN_NEX_ID || '').trim().toUpperCase()
+    const role = String(user.nex_id).trim().toUpperCase() === adminNexId
+      ? 'admin'
+      : 'user'
 
-    res.json({
+    return res.json({
       success: true,
       user: {
         id: String(user.id),
         nexId: user.nex_id,
-        fullName: user.full_name,
-        role: user.role
+        username: user.username,
+        fullName: user.username,
+        mode: user.mode,
+        role
       }
     })
-
   } catch (error) {
-
     console.error('[SESSION ERROR]', error)
-
     res.status(500).json({
       message: 'Failed to verify session'
     })
+  }
+})
 
+// ==============================
+// UNIFIED DASHBOARD STATUS
+// ==============================
+
+// Supplies the shape expected by the React dashboard while keeping
+// sensor readings, telemetry history, alerts and attendance in sync.
+app.get('/api/status', requireAuth, async (req, res) => {
+  try {
+    const [telemetryRows, alertRows, attendanceRows] = await Promise.all([
+      pool.query('SELECT * FROM telemetry_logs ORDER BY id DESC LIMIT 1'),
+      pool.query(`
+        SELECT id, level, message, created_at
+        FROM hazard_alerts
+        ORDER BY id DESC
+        LIMIT 60
+      `),
+      pool.query(`
+        SELECT a.id, a.uid, a.name, a.event_type, a.recorded_at,
+               e.employee_id
+        FROM attendance_logs a
+        LEFT JOIN employees e ON e.id = a.employee_ref
+        ORDER BY a.id DESC
+        LIMIT 100
+      `),
+    ])
+
+    const telemetry = telemetryRows[0] || {}
+    const sensorOnline =
+      latestSensorData.updatedAt !== null &&
+      Date.now() - new Date(latestSensorData.updatedAt).getTime() < 5000
+
+    res.json({
+      battery: telemetry.battery == null ? null : Number(telemetry.battery),
+      distance: telemetry.distance == null ? null : Number(telemetry.distance),
+      ir: [0, 1, 0],
+      gas: sensorOnline ? latestSensorData.gas : null,
+      flame: sensorOnline ? latestSensorData.flame : null,
+      gasReady: sensorOnline ? latestSensorData.gasReady : false,
+      gasAlert: sensorOnline ? latestSensorData.gasAlert : false,
+      sensorOnline,
+      updatedAt: latestSensorData.updatedAt,
+      camUrl: null,
+      attendance: attendanceRows.map(row => ({
+        id: String(row.id),
+        uid: row.uid,
+        name: row.name,
+        employee_id: row.employee_id,
+        type: row.event_type,
+        time: row.recorded_at,
+      })),
+      alerts: alertRows.map(row => ({
+        id: String(row.id),
+        level: row.level,
+        message: row.message,
+        time: row.created_at,
+      })),
+    })
+  } catch (error) {
+    console.error('[STATUS ERROR]', error)
+    res.status(500).json({ message: 'Failed to fetch dashboard status' })
   }
 })
 
@@ -1133,97 +1217,6 @@ app.post(
   }
 )
 
-//================================
-// Profile API
-//================================
-app.patch('/api/auth/profile', requireAuth, async (req, res) => {
-  try {
-    const userId = req.user.id
-    const rawUsername = (
-      req.body.username ??
-      req.body.fullName ??
-      req.body.name ??
-      ''
-    ).trim()
-    const { currentPassword, newPassword } = req.body
-
-    if (!rawUsername) {
-      return res.status(400).json({ message: 'Username is required.' })
-    }
-
-    const rows = await pool.query(
-      `SELECT id, nex_id, full_name, role, password_hash
-       FROM users
-       WHERE id = ?
-       LIMIT 1`,
-      [userId]
-    )
-
-    const dbUser = rows?.[0]
-    if (!dbUser) {
-      return res.status(404).json({ message: 'User not found.' })
-    }
-
-    const updates = ['full_name = ?']
-    const params = [rawUsername]
-
-    if (newPassword) {
-      if (!currentPassword) {
-        return res.status(400).json({
-          message: 'Current password is required to set a new password.'
-        })
-      }
-
-      const isValidCurrent = await bcrypt.compare(
-        currentPassword,
-        dbUser.password_hash
-      )
-
-      if (!isValidCurrent) {
-        return res.status(401).json({
-          message: 'Current password is incorrect.'
-        })
-      }
-
-      const nextHash = await bcrypt.hash(newPassword, 10)
-      updates.push('password_hash = ?')
-      params.push(nextHash)
-    }
-
-    params.push(userId)
-
-    await pool.query(
-      `UPDATE users SET ${updates.join(', ')} WHERE id = ?`,
-      params
-    )
-
-    const updatedRows = await pool.query(
-      `SELECT id, nex_id, full_name, role
-       FROM users
-       WHERE id = ?
-       LIMIT 1`,
-      [userId]
-    )
-
-    const updated = updatedRows[0]
-
-    return res.json({
-      success: true,
-      user: {
-        id: String(updated.id),
-        nexId: updated.nex_id,
-        fullName: updated.full_name,
-        name: updated.full_name,
-        username: updated.full_name,
-        role: updated.role,
-      },
-    })
-  } catch (error) {
-    console.error('[PROFILE UPDATE ERROR]', error)
-    return res.status(500).json({ message: 'Failed to update profile.' })
-  }
-})
-
 // ==============================
 // LEGACY ATTENDANCE API
 // ==============================
@@ -1243,7 +1236,7 @@ app.post('/api/attendance', requireDevice, (req, res) => {
 // GET ATTENDANCE LOGS
 // ==============================
 
-app.get('/api/attendance', async (req, res) => {
+app.get('/api/attendance', requireAuth, requireAdmin, async (req, res) => {
   try {
 
     const rows = await pool.query(`

@@ -1,3 +1,4 @@
+
 import { useState, useEffect } from 'react'
 
 import {
@@ -19,7 +20,6 @@ import { Warnings } from './pages/warning'
 import { CameraPage } from './pages/Camera'
 import { Attendance } from './pages/Attendance'
 import { About } from './pages/About'
-import { Profile } from './components/Profile'
 
 // ==============================
 // NAVIGATION ITEMS
@@ -34,10 +34,6 @@ const NAV = [
 ]
 
 export default function App() {
-
-  //======================================
-  //profile window
-  const [profileOpen, setProfileOpen] = useState(false)
 
   // ==============================
   // CURRENT PAGE
@@ -55,7 +51,8 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null)
 
   const API_URL =
-    import.meta.env.VITE_API_URL || `http://${window.location.hostname}:5000`
+    import.meta.env.VITE_API_URL ||
+    `http://${window.location.hostname}:5000`
 
   // ==============================
   // VERIFY SAVED LOGIN SESSION
@@ -84,12 +81,18 @@ export default function App() {
           throw new Error(data.message || 'Session expired')
         }
 
+        if (!data.user?.mode) {
+          throw new Error('Account mode missing from server response')
+        }
+
         setCurrentUser(data.user)
         setAuthenticated(true)
 
       })
 
-      .catch(() => {
+      .catch((error) => {
+
+        console.error('[AUTH SESSION ERROR]', error)
 
         localStorage.removeItem('nexus-token')
         setCurrentUser(null)
@@ -109,10 +112,16 @@ export default function App() {
 
   const login = (data) => {
 
+    if (!data?.token || !data?.user?.mode) {
+      console.error('Login response is missing token or account mode')
+      return
+    }
+
     localStorage.setItem('nexus-token', data.token)
 
     setCurrentUser(data.user)
     setAuthenticated(true)
+    setPage('dashboard')
 
   }
 
@@ -139,18 +148,42 @@ export default function App() {
   const { t } = d
 
   // ==============================
+  // ACCOUNT MODE
+  // ==============================
+
+  // Mode comes from the authenticated user,
+  // not from browser telemetry or a button.
+
+  const accountMode =
+    String(currentUser?.mode || '').toLowerCase() === 'office'
+      ? 'office'
+      : 'house'
+
+  // ==============================
   // ATTENDANCE ACCESS CONTROL
   // ==============================
 
-  // Attendance is available only in Office Mode
-
   useEffect(() => {
 
-    if (t.mode !== 'office' && page === 'attendance') {
+    if (accountMode !== 'office' && page === 'attendance') {
       setPage('dashboard')
     }
 
-  }, [t.mode, page])
+  }, [accountMode, page])
+
+  // ==============================
+  // PAGE ACCESS CONTROL
+  // ==============================
+
+  const handlePageChange = (nextPage) => {
+
+    if (nextPage === 'attendance' && accountMode !== 'office') {
+      return
+    }
+
+    setPage(nextPage)
+
+  }
 
   // ==============================
   // ALERT COUNT
@@ -178,11 +211,13 @@ export default function App() {
   // ==============================
 
   if (authChecking) {
+
     return (
       <div className="auth-screen">
         <p>Checking NEXUS session...</p>
       </div>
     )
+
   }
 
   // ==============================
@@ -190,12 +225,26 @@ export default function App() {
   // ==============================
 
   if (!authenticated) {
+
     if (entryPage === 'login') {
-      return <Auth onLogin={login} onBack={() => setEntryPage('welcome')} />
+
+      return (
+        <Auth
+          onLogin={login}
+          onBack={() => setEntryPage('welcome')}
+        />
+      )
+
     }
 
     if (entryPage === 'add-robot') {
-      return <AddRobot onBack={() => setEntryPage('welcome')} />
+
+      return (
+        <AddRobot
+          onBack={() => setEntryPage('welcome')}
+        />
+      )
+
     }
 
     return (
@@ -204,6 +253,7 @@ export default function App() {
         onAddRobot={() => setEntryPage('add-robot')}
       />
     )
+
   }
 
   // ==============================
@@ -211,6 +261,7 @@ export default function App() {
   // ==============================
 
   return (
+
     <div className="app">
 
       {/* SIDEBAR */}
@@ -226,8 +277,9 @@ export default function App() {
         <nav>
 
           {NAV
+
             .filter(([id]) =>
-              id !== 'attendance' || t.mode === 'office'
+              id !== 'attendance' || accountMode === 'office'
             )
 
             .map(([id, label, Icon]) => (
@@ -235,7 +287,7 @@ export default function App() {
               <button
                 key={id}
                 className={page === id ? 'on' : ''}
-                onClick={() => setPage(id)}
+                onClick={() => handlePageChange(id)}
                 aria-current={
                   page === id ? 'page' : undefined
                 }
@@ -276,6 +328,7 @@ export default function App() {
             <p>
               Welcome back, {
                 currentUser?.fullName ||
+                currentUser?.username ||
                 currentUser?.name ||
                 currentUser?.nexId ||
                 'User'
@@ -291,7 +344,7 @@ export default function App() {
             <button
               className="icon-btn"
               aria-label={`${alerts} critical alerts`}
-              onClick={() => setPage('warning')}
+              onClick={() => handlePageChange('warning')}
             >
 
               <Bell size={18} />
@@ -301,32 +354,28 @@ export default function App() {
             </button>
 
             {/* USER DETAILS */}
+
             <div className="user">
-                <strong>{currentUser?.nexId || 'NEXUS User'}</strong>
-                
-              </div>
-            <button
-              type="button"
-              className="profile-btn"
-              onClick={() => setProfileOpen(true)}
-              title="Edit profile"
-            >
-              <div className="avatar">
-                {(currentUser?.fullName || currentUser?.nexId || 'NX')
-                  .slice(0, 2)
-                  .toUpperCase()}
-              </div>
-            </button>
 
-            <Profile
-              open={profileOpen}
-              user={currentUser}
-              apiUrl={API_URL}
-              onClose={() => setProfileOpen(false)}
-              onSave={(nextUser) => setCurrentUser(nextUser)}
-            />
+              <strong>
+                {currentUser?.nexId || 'NEXUS User'}
+              </strong>
 
+              <span>
+                {accountMode === 'office' ? 'Office' : 'Home'}
+              </span>
 
+            </div>
+
+            {/* USER AVATAR */}
+
+            <div className="avatar">
+
+              {(currentUser?.nexId || 'NX')
+                .slice(0, 2)
+                .toUpperCase()}
+
+            </div>
 
             {/* LOGOUT BUTTON */}
 
@@ -351,7 +400,8 @@ export default function App() {
 
             <Dashboard
               t={t}
-              setMode={d.setMode}
+              setMode={() => {}}
+              userMode={accountMode}
             />
 
           )}
@@ -376,7 +426,7 @@ export default function App() {
 
           {/* ATTENDANCE - OFFICE MODE ONLY */}
 
-          {page === 'attendance' && t.mode === 'office' && (
+          {page === 'attendance' && accountMode === 'office' && (
 
             <Attendance {...d} />
 
@@ -395,5 +445,7 @@ export default function App() {
       </main>
 
     </div>
+
   )
+
 }
