@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { X, Pencil } from 'lucide-react'
+import { X, Pencil, Eye, EyeOff } from 'lucide-react'
 
 export function Profile({ open, user, apiUrl, onClose, onSave }) {
   const [username, setUsername] = useState('')
@@ -8,6 +8,8 @@ export function Profile({ open, user, apiUrl, onClose, onSave }) {
   const [showNewPassword, setShowNewPassword] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [showCurrentPwd, setShowCurrentPwd] = useState(false)
+  const [showNewPwd, setShowNewPwd] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -23,6 +25,8 @@ export function Profile({ open, user, apiUrl, onClose, onSave }) {
     setShowNewPassword(false)
     setNewPassword('')
     setConfirmPassword('')
+    setShowCurrentPwd(false)
+    setShowNewPwd(false)
     setError('')
   }, [open, user])
 
@@ -30,6 +34,7 @@ export function Profile({ open, user, apiUrl, onClose, onSave }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (saving) return
     setError('')
 
     const trimmedName = username.trim()
@@ -123,7 +128,13 @@ export function Profile({ open, user, apiUrl, onClose, onSave }) {
         <form onSubmit={handleSubmit} className="modal-form">
           <label>
             <span>NEXUS ID</span>
-            <input type="text" value={nexId} readOnly />
+            <input
+              type="text"
+              value={nexId}
+              readOnly
+              tabIndex={-1}
+              onFocus={(e) => e.target.blur()}
+            />
           </label>
 
           <div>
@@ -147,6 +158,10 @@ export function Profile({ open, user, apiUrl, onClose, onSave }) {
               type="text"
               value={username}
               readOnly={!editingUsername}
+              tabIndex={editingUsername ? 0 : -1}
+              onFocus={(e) => {
+                if (!editingUsername) e.target.blur()
+              }}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Enter username"
             />
@@ -154,14 +169,33 @@ export function Profile({ open, user, apiUrl, onClose, onSave }) {
 
           <label>
             <span>Current password</span>
-            <input
-              type="password"
-              value={currentPassword}
-              readOnly={!showNewPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="••••••••"
-              autoComplete="current-password"
-            />
+            <div className="password-input-wrap">
+              <input
+                type={showNewPassword && showCurrentPwd ? 'text' : 'password'}
+                value={currentPassword}
+                readOnly={!showNewPassword}
+                tabIndex={showNewPassword ? 0 : -1}
+                onFocus={(e) => {
+                  if (!showNewPassword) e.target.blur()
+                }}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder={showNewPassword ? 'Enter your current password' : '••••••••'}
+                autoComplete="current-password"
+              />
+              {showNewPassword && (
+                <button
+                  type="button"
+                  className="password-eye-btn"
+                  onClick={() => setShowCurrentPwd((prev) => !prev)}
+                  aria-label={showCurrentPwd ? 'Hide current password' : 'Show current password'}
+                >
+                  {showCurrentPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              )}
+            </div>
+            {showNewPassword && (
+              <small className="field-hint">Enter your current password</small>
+            )}
           </label>
 
           <div className="password-toggle-row">
@@ -175,6 +209,8 @@ export function Profile({ open, user, apiUrl, onClose, onSave }) {
                     setCurrentPassword('')
                     setNewPassword('')
                     setConfirmPassword('')
+                    setShowCurrentPwd(false)
+                    setShowNewPwd(false)
                     setError('')
                   }
                   return next
@@ -189,13 +225,23 @@ export function Profile({ open, user, apiUrl, onClose, onSave }) {
             <>
               <label>
                 <span>New password</span>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Enter new password"
-                  autoComplete="new-password"
-                />
+                <div className="password-input-wrap">
+                  <input
+                    type={showNewPwd ? 'text' : 'password'}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    className="password-eye-btn"
+                    onClick={() => setShowNewPwd((prev) => !prev)}
+                    aria-label={showNewPwd ? 'Hide new password' : 'Show new password'}
+                  >
+                    {showNewPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </label>
 
               <label>
