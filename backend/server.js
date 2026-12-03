@@ -4,6 +4,7 @@ import dotenv from 'dotenv'
 import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
 import { pool, initDatabase } from './Config/db.js'
+import createCameraRouter from './routes/camera.js'
 
 dotenv.config()
 
@@ -1345,6 +1346,18 @@ app.get('/api/hazards', async (req, res) => {
 
   }
 })
+
+// ==============================
+// CAMERA AND RECORDING API
+// ==============================
+
+app.use(
+  '/api/camera',
+  createCameraRouter(
+    requireAuth,
+    requireAdmin
+  )
+)
 
 // ==============================
 // ROUTE NOT FOUND

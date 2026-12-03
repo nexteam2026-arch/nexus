@@ -219,69 +219,506 @@ main { min-width: 0; }
   color: #94a3b8;
 }
 
-/* ================================
-   CAMERA
-================================ */
+/* ========================================
+   NEXUS CAMERA & RECORDING MANAGEMENT
+======================================== */
 
-.viewport {
-  position: relative;
-  width: 100%;
-  min-height: 320px;
-  overflow: hidden;
-  border-radius: 16px;
-  background: #080d17;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.viewport img {
-  width: 100%;
-  height: 320px;
-  display: block;
-  object-fit: cover;
-  background: #080d17;
-}
-
-.noise {
-  min-height: 320px;
+.camera-page {
   display: flex;
   flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.camera-iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 400px;
+  border: none;
+  background: #000;
+  display: block;
+}
+
+.camera-status-bar {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  justify-content: center;
+  flex-wrap: wrap;
   gap: 12px;
-  color: #64748b;
-  text-align: center;
-  padding: 24px;
+  margin-top: 15px;
 }
 
-.noise svg {
-  color: #64748b;
-}
-
-.noise p {
-  color: #cbd5e1;
+.camera-online,
+.camera-offline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
   font-weight: 600;
-  margin: 0;
-  font-size: 16px;
 }
 
-.noise span {
-  font-size: 12px;
-  max-width: 300px;
-  line-height: 1.6;
+.camera-online {
+  color: #22c55e;
 }
 
-.osd {
+.camera-offline {
+  color: #f87171;
+}
+
+/* Recording overlay */
+
+.camera-rec-overlay {
   position: absolute;
-  bottom: 14px;
-  left: 14px;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(127, 29, 29, 0.85);
+  color: #fff;
   padding: 8px 12px;
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.65);
-  color: #e2e8f0;
-  font-family: monospace;
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 1px;
-  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.camera-rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ef4444;
+  animation: camera-pulse 1.3s infinite;
+}
+
+@keyframes camera-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* Recording controls */
+
+.camera-record-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.camera-record-header h4 {
+  margin: 0 0 5px;
+  color: #e2e8f0;
+  font-size: 15px;
+}
+
+.camera-record-header p {
+  margin: 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.camera-record-badge {
+  padding: 7px 11px;
+  border-radius: 7px;
+  background: rgba(148, 163, 184, 0.1);
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.camera-record-badge.active {
+  background: rgba(239, 68, 68, 0.12);
+  color: #f87171;
+}
+
+.camera-mode-switch {
+  display: flex;
+  padding: 5px;
+  gap: 5px;
+  background: #080d17;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+  margin-bottom: 18px;
+}
+
+.camera-mode-switch button {
+  flex: 1;
+  padding: 12px;
+  background: transparent;
+  color: #94a3b8;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.camera-mode-switch button.selected {
+  background: #2563eb;
+  color: #fff;
+}
+
+.camera-mode-switch button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.camera-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.camera-record-actions button {
+  flex: 1;
+}
+
+/* Camera buttons */
+
+.camera-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.camera-button.primary {
+  background: #2563eb;
+  color: #fff;
+}
+
+.camera-button.primary:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.camera-button.danger {
+  background: #dc2626;
+  color: #fff;
+}
+
+.camera-button.danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.camera-button.secondary {
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.camera-button.secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.camera-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Automatic recording */
+
+.camera-auto-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  border-radius: 10px;
+  color: #60a5fa;
+}
+
+.camera-auto-info strong {
+  font-size: 13px;
+}
+
+.camera-auto-info p {
+  margin: 5px 0 0;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Messages */
+
+.camera-message {
+  padding: 12px 14px;
+  margin-top: 14px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.camera-message.error {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+}
+
+.camera-message.success {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.08);
+  border: 1px solid rgba(34, 197, 94, 0.2);
+}
+
+/* Storage cards */
+
+.camera-storage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.camera-storage-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  background: #101827;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+}
+
+.camera-storage-card svg {
+  color: #60a5fa;
+}
+
+.camera-storage-card span {
+  display: block;
+  color: #94a3b8;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.camera-storage-card strong {
+  color: #e2e8f0;
+  font-size: 25px;
+  font-weight: 700;
+}
+
+/* Recording library */
+
+.camera-recordings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.camera-file {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+}
+
+.camera-file:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.camera-file-icon {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: rgba(37, 99, 235, 0.12);
+  color: #60a5fa;
+}
+
+.camera-file-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.camera-file-info strong {
+  font-size: 13px;
+  color: #e2e8f0;
+}
+
+.camera-file-info span {
+  color: #64748b;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.camera-file-info small {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.camera-file-actions {
+  display: flex;
+  gap: 7px;
+}
+
+.camera-file-actions button {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #94a3b8;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.camera-file-actions button:hover:not(:disabled) {
+  color: #60a5fa;
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.camera-file-actions button.delete {
+  color: #f87171;
+}
+
+.camera-file-actions button.delete:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.camera-file-actions button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Empty recording library */
+
+.camera-empty {
+  min-height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  text-align: center;
+  gap: 12px;
+  color: #64748b;
+}
+
+.camera-empty h4 {
+  color: #cbd5e1;
+  margin: 0;
+  font-size: 15px;
+}
+
+.camera-empty p {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* Video playback modal */
+
+.camera-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(6px);
+}
+
+.camera-modal {
+  width: 100%;
+  max-width: 900px;
+  max-height: 95vh;
+  overflow: auto;
+  background: #101827;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 20px 80px rgba(0, 0, 0, 0.5);
+}
+
+.camera-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 18px;
+}
+
+.camera-modal-header h3 {
+  margin: 0 0 6px;
+  color: #e2e8f0;
+}
+
+.camera-modal-header span {
+  color: #94a3b8;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.camera-modal video {
+  width: 100%;
+  max-height: 65vh;
+  display: block;
+  border-radius: 10px;
+  background: #000;
+}
+
+.camera-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+/* Responsive design */
+
+@media (max-width: 600px) {
+
+  .camera-iframe {
+    min-height: 280px;
+  }
+
+  .camera-storage-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .camera-file {
+    flex-wrap: wrap;
+  }
+
+  .camera-file-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .camera-record-actions {
+    flex-direction: column;
+  }
+
+  .camera-modal {
+    padding: 12px;
+  }
 }
 
 /* ================================
