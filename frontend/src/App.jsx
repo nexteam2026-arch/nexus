@@ -1,13 +1,14 @@
 
 import { useState, useEffect } from 'react'
-
+import { NetworkPage } from './pages/NetworkPage'
 import {
   LayoutDashboard,
   TriangleAlert,
   Camera,
   UserCheck,
   Info,
-  Bell
+  Bell,
+  Wifi
 } from 'lucide-react'
 
 import { useTelemetry } from './hooks/useTelemetry'
@@ -31,6 +32,7 @@ const NAV = [
   ['warning', 'Warning', TriangleAlert],
   ['camera', 'Camera', Camera],
   ['attendance', 'Attendance', UserCheck],
+  ['network', 'Network', Wifi],
   ['about', 'About us', Info],
 ]
 
@@ -403,6 +405,11 @@ export default function App() {
         {/* DYNAMIC PAGE CONTENT */}
 
         <div className="content">
+          
+          {/* NETWORK SETTINGS */}
+          {page === 'network' && (
+            <NetworkPage apiUrl={API_URL} />
+          )}
 
           {/* DASHBOARD */}
 

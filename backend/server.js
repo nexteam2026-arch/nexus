@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
 import { pool, initDatabase } from './Config/db.js'
 import createCameraRouter from './routes/camera.js'
+import createNetworkRouter from './routes/network.js'
 
 dotenv.config()
 
@@ -1440,6 +1441,8 @@ app.use(
     requireAdmin
   )
 )
+
+app.use('/api/network', createNetworkRouter(requireAuth, requireAdmin, requireDevice))
 
 // ==============================
 // ROUTE NOT FOUND
