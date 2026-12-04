@@ -6,11 +6,14 @@ import bcrypt from 'bcryptjs'
 import { pool, initDatabase } from './Config/db.js'
 import createCameraRouter from './routes/camera.js'
 import createNetworkRouter from './routes/network.js'
+import robotRoutes from './routes/robots.js';
 
 dotenv.config()
 
 const app = express()
 const PORT = process.env.PORT || 5000
+
+
 
 // ==============================
 // RFID CONFIGURATION
@@ -34,6 +37,9 @@ app.use(express.json())
 app.set('json replacer', (key, value) =>
   typeof value === 'bigint' ? value.toString() : value
 )
+
+//ROBOT SCAN ID=======
+app.use('/api/robots', robotRoutes);
 
 // ========================================
 // LIVE SENSOR MONITORING
