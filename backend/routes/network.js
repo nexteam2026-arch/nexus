@@ -30,6 +30,14 @@ export default function createNetworkRouter(requireAuth, requireAdmin, requireDe
     if (error) return res.status(504).json({ message: error })
     res.json({ networks: result.networks })
   })
+  router.post('/disconnect', requireAuth, requireAdmin, async (req, res) => {
+    if (!online() || !status.connected) return res.status(503).json({ message: 'Upper ESP32 is offline' })
+    if (pending) return res.status(409).json({ message: 'Another network operation is in progress' })
+    const { error } = await enqueue('disconnect')
+    if (error) return res.status(504).json({ message: error })
+    status = null
+    res.json({ message: 'Disconnect acknowledged. Join NEXUS_SETUP to configure Wi-Fi.' })
+  })
   router.post('/connect', requireAuth, requireAdmin, (req, res) => {
     const { ssid, password = '', remember = true } = req.body ?? {}
     if (typeof ssid !== 'string' || !ssid.trim() || Buffer.byteLength(ssid) > 32 || typeof password !== 'string' || (password.length !== 0 && (password.length < 8 || password.length > 63)) || typeof remember !== 'boolean') return res.status(400).json({ message: 'Invalid Wi-Fi credentials' })

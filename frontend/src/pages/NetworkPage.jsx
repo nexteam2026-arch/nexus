@@ -31,6 +31,8 @@ export function NetworkPage({ apiUrl }) {
 
   const [scanning, setScanning] = useState(false)
   const [connecting, setConnecting] = useState(false)
+  const [disconnecting, setDisconnecting] = useState(false)
+  const [disconnectMessage, setDisconnectMessage] = useState(null)
   const [message, setMessage] = useState(null)
 
   // ==============================
@@ -50,7 +52,7 @@ export function NetworkPage({ apiUrl }) {
           Authorization: `Bearer ${token}`,
           ...options.headers
         },
-        signal: AbortSignal.timeout(15000)
+        signal: options.signal || AbortSignal.timeout(15000)
       }
     )
 
@@ -209,6 +211,22 @@ export function NetworkPage({ apiUrl }) {
   // SIGNAL STRENGTH
   // ==============================
 
+  const disconnectNetwork = async () => {
+    if (!window.confirm('Stop the robot first. Disconnect Wi-Fi and activate NEXUS_SETUP?')) return
+    setDisconnecting(true)
+    setDisconnectMessage(null)
+    try {
+      const data = await request('/disconnect', { method: 'POST', signal: AbortSignal.timeout(35000) })
+      setDisconnectMessage(data.message)
+      setStatus(null)
+      setNetworks([])
+      setSelected(null)
+      setPassword('')
+    } catch (error) {
+      setDisconnectMessage(error.message + '. Check whether NEXUS_SETUP appeared before retrying.')
+    } finally { setDisconnecting(false) }
+  }
+
   const signalStrength = (rssi) => {
 
     if (!Number.isFinite(rssi)) return 'Unknown'
@@ -341,6 +359,12 @@ export function NetworkPage({ apiUrl }) {
 
         </div>
 
+        <div className="network-disconnect-actions">
+          <button className="network-button danger" disabled={!connected || disconnecting || scanning || connecting} onClick={disconnectNetwork}>
+            <WifiOff size={17} /> {disconnecting ? 'Disconnecting...' : 'Disconnect Wi-Fi'}
+          </button>
+        </div>
+        {disconnectMessage && <div className="network-message info" role="status">{disconnectMessage}</div>}
       </section>
 
       {/* AVAILABLE NETWORKS */}
@@ -357,7 +381,7 @@ export function NetworkPage({ apiUrl }) {
           <button
             className="network-button secondary"
             onClick={scanNetworks}
-            disabled={scanning || connecting}
+            disabled={scanning || connecting || disconnecting}
           >
 
             <RefreshCw
@@ -705,7 +729,7 @@ export function NetworkPage({ apiUrl }) {
             <p>
               When no saved Wi-Fi network is available,
               NEXUS will create its own configuration
-              hotspot after the firmware is implemented.
+              hotspot.
             </p>
 
           </div>
@@ -744,7 +768,7 @@ export function NetworkPage({ apiUrl }) {
             <li>Open Wi-Fi settings on your phone.</li>
             <li>Connect to NEXUS_SETUP.</li>
             <li>Enter the robot's setup hotspot password.</li>
-            <li>Open 192.168.4.1 in your browser.</li>
+            <li>Open the automatic sign-in page, or visit 192.168.4.1 if it does not appear.</li>
             <li>Select an available Wi-Fi network.</li>
             <li>Enter its password and connect.</li>
           </ol>

@@ -597,3 +597,6 @@
   }
 
 }
+.network-disconnect-actions { display:flex; justify-content:flex-end; margin-top:16px; }
+.network-button.danger { color:var(--critical); background:rgba(248,113,113,.08); border-color:rgba(248,113,113,.35); }
+.network-button.danger:hover:not(:disabled) { background:rgba(248,113,113,.18); }
