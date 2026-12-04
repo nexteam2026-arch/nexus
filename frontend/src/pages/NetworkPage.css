@@ -1,0 +1,599 @@
+/* ========================================
+   NEXUS NETWORK MANAGEMENT
+======================================== */
+
+.network-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* INTRODUCTION */
+
+.network-intro {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0 12px;
+}
+
+.network-intro-icon {
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(77, 141, 255, .2);
+  color: var(--accent);
+}
+
+.network-intro h2 {
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -.5px;
+}
+
+.network-intro p {
+  color: var(--muted);
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+/* CURRENT CONNECTION */
+
+.network-current {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 20px;
+  margin-bottom: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.network-current-icon {
+  width: 70px;
+  height: 70px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+}
+
+.network-current-icon.online {
+  background: rgba(52, 211, 153, .1);
+  color: var(--ok);
+}
+
+.network-current-icon.offline {
+  background: var(--raised);
+  color: var(--muted);
+}
+
+.network-current h2 {
+  font-size: 22px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.network-current p {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 5px;
+}
+
+/* NETWORK STATISTICS */
+
+.network-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.network-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.network-stat svg {
+  color: var(--accent);
+  margin-bottom: 5px;
+}
+
+.network-stat span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.network-stat strong {
+  font-size: 17px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.network-stat small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* BUTTONS */
+
+.network-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  text-decoration: none;
+  transition: .2s ease;
+  cursor: pointer;
+}
+
+.network-button.primary {
+  background: var(--accent);
+  color: #04122e;
+}
+
+.network-button.primary:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.network-button.secondary {
+  background: var(--raised);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.network-button.secondary:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.network-button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+/* AVAILABLE NETWORKS */
+
+.network-description {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  margin-bottom: 18px;
+}
+
+.network-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.network-item,
+.network-device {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+  text-align: left;
+  transition: .2s ease;
+}
+
+.network-item:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--raised);
+}
+
+.network-item.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.network-item:disabled {
+  cursor: default;
+}
+
+.network-item-icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 11px;
+}
+
+.network-item-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.network-item-info strong {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.network-item-info span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.network-item-signal {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: right;
+  margin-right: 6px;
+}
+
+.network-item-signal strong {
+  font-size: 12px;
+}
+
+.network-item-signal small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.network-success-icon {
+  color: var(--ok);
+}
+
+/* EMPTY STATE */
+
+.network-empty {
+  min-height: 190px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+  color: var(--muted);
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.network-empty svg {
+  color: var(--accent);
+  opacity: .7;
+}
+
+.network-empty h4 {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.network-empty p {
+  font-size: 12px;
+}
+
+/* CONNECTION FORM */
+
+.network-connect-form {
+  margin-top: 20px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.network-connect-form h3 {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.network-field {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.network-field label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.network-password {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  min-height: 48px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.network-password:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.network-password input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+}
+
+.network-password button {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.network-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.network-checkbox input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.network-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* NOTICES AND MESSAGES */
+
+.network-notice,
+.network-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.network-notice {
+  background: rgba(251, 191, 36, .07);
+  border: 1px solid rgba(251, 191, 36, .16);
+  color: var(--warn);
+}
+
+.network-notice svg,
+.network-message svg {
+  flex-shrink: 0;
+}
+
+.network-message {
+  margin-top: 16px;
+}
+
+.network-message.error {
+  color: var(--critical);
+  background: rgba(248, 113, 113, .08);
+  border: 1px solid rgba(248, 113, 113, .2);
+}
+
+.network-message.info {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(77, 141, 255, .2);
+}
+
+/* FALLBACK HOTSPOT */
+
+.network-fallback {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 18px;
+}
+
+.network-fallback-icon {
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 15px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.network-fallback h3 {
+  font-size: 16px;
+  margin-bottom: 5px;
+}
+
+.network-fallback p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.network-details {
+  margin-bottom: 20px;
+}
+
+.network-details > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.network-details dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.network-details dd {
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.network-instructions {
+  padding: 18px;
+  margin-bottom: 18px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+}
+
+.network-instructions h4 {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.network-instructions ol {
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 2.1;
+}
+
+/* SCANNING ANIMATION */
+
+.network-spin {
+  animation: networkSpin 1.2s linear infinite;
+}
+
+@keyframes networkSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* RESPONSIVE DESIGN */
+
+@media (max-width: 1100px) {
+  .network-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+
+  .network-page {
+    gap: 14px;
+  }
+
+  .network-page .panel {
+    padding: 15px;
+  }
+
+  .network-page .panel-head {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .network-intro h2 {
+    font-size: 19px;
+  }
+
+  .network-intro-icon {
+    width: 46px;
+    height: 46px;
+  }
+
+  .network-current {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .network-current h2 {
+    font-size: 17px;
+  }
+
+  .network-current-icon {
+    width: 52px;
+    height: 52px;
+  }
+
+  .network-stat {
+    padding: 12px;
+  }
+
+  .network-stat strong {
+    font-size: 14px;
+  }
+
+  .network-item,
+  .network-device {
+    gap: 9px;
+    padding: 11px;
+    flex-wrap: wrap;
+  }
+
+  .network-item-signal {
+    margin-right: 0;
+  }
+
+  .network-item-icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .network-connect-form {
+    padding: 14px;
+  }
+
+  .network-fallback {
+    align-items: flex-start;
+    padding: 12px;
+  }
+
+  .network-fallback-icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .network-actions button {
+    flex: 1;
+  }
+
+}
