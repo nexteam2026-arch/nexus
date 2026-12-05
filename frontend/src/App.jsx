@@ -1,7 +1,7 @@
 
 import { useState, useEffect } from 'react'
 import { NetworkPage } from './pages/NetworkPage'
-
+import TechnicianAccess from './pages/TechnicianAccess'
 import {
   LayoutDashboard,
   TriangleAlert,
@@ -38,6 +38,16 @@ const NAV = [
 ]
 
 export default function App() {
+  if (
+    window.location.pathname.replace(/\/+$/, '') === '/technician'
+  ) {
+    return <TechnicianAccess />
+  }
+
+  return <CustomerApp />
+}
+
+function CustomerApp() {
 
   // ==============================
   // PROFILE WINDOW
@@ -378,6 +388,8 @@ export default function App() {
       />
     )
   }
+
+  
 
   // ==============================
   // MAIN APPLICATION

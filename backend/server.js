@@ -8,7 +8,7 @@ import createCameraRouter from './routes/camera.js'
 import createNetworkRouter from './routes/network.js'
 import robotRoutes from './routes/robots.js';
 import adminRoutes from './routes/admin.js';
-
+import technicianRoutes from './routes/technician.js'
 
 dotenv.config()
 
@@ -46,6 +46,7 @@ app.use('/api/robots', robotRoutes);
 //ADMIN================
 app.use('/api/admin', adminRoutes);
 
+app.use('/api/technician', technicianRoutes)
 // ========================================
 // LIVE SENSOR MONITORING
 // ========================================
