@@ -5,6 +5,7 @@ export function AdminLoginButton({ onAdminLogin }) {
   const [open, setOpen] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [nexId, setNexId] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -18,7 +19,11 @@ export function AdminLoginButton({ onAdminLogin }) {
       const res = await fetch(`${apiBase}/api/admin/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: username.trim(), password }),
+        body: JSON.stringify({
+          username: username.trim(),
+          password,
+          nexId: nexId.trim().toUpperCase(),
+        }),
       })
 
       const data = await res.json()
@@ -33,8 +38,16 @@ export function AdminLoginButton({ onAdminLogin }) {
 
       setOpen(false)
       setPassword('')
+      setNexId('')
       if (onAdminLogin) {
-        onAdminLogin(data.admin)
+        onAdminLogin(
+          {
+            ...data.admin,
+            nexId: data.robot?.nex_id || nexId.trim().toUpperCase(),
+            mode: data.robot?.mode || data.admin?.mode || 'Office',
+          },
+          data.token
+        )
       }
     } catch {
       setError('Cannot reach NEXUS backend server.')
@@ -53,7 +66,7 @@ export function AdminLoginButton({ onAdminLogin }) {
           setOpen(true)
         }}
       >
-        <ShieldCheck size={16} /> Admin
+        <ShieldCheck size={16} /> Nexus Support
       </button>
 
       {open && (
@@ -61,11 +74,11 @@ export function AdminLoginButton({ onAdminLogin }) {
           className="admin-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Admin Login"
+          aria-label="Nexus Support Login"
         >
           <div className="admin-modal-card">
             <div className="admin-modal-header">
-              <h2>Admin Login</h2>
+              <h2>Nexus Support</h2>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -98,10 +111,21 @@ export function AdminLoginButton({ onAdminLogin }) {
                 />
               </label>
 
+              <label>
+                <span>NEX-ID</span>
+                <input
+                  type="text"
+                  value={nexId}
+                  onChange={(e) => setNexId(e.target.value)}
+                  placeholder="e.g. NEX-000"
+                  required
+                />
+              </label>
+
               {error && <p className="admin-error-msg">{error}</p>}
 
               <button type="submit" disabled={loading}>
-                {loading ? 'SIGNING IN...' : 'LOGIN AS ADMIN'}
+                {loading ? 'CONNECTING...' : 'OPEN ROBOT DASHBOARD'}
               </button>
             </form>
           </div>

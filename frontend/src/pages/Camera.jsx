@@ -1,4 +1,3 @@
-
 import { useEffect, useState, useRef, useCallback } from 'react'
 
 import {
@@ -505,157 +504,161 @@ export function CameraPage({ state }) {
       </Panel>
 
 
-      {/* RECORDING CONTROLS */}
+      {/* RECORDING CONTROLS + STACKED STORAGE STATS */}
 
-      <Panel
-        title="Recording management"
-        icon={Video}
-      >
+      <div className="camera-management-layout">
 
-        <div className="camera-record-header">
+        <Panel
+          title="Recording management"
+          icon={Video}
+        >
 
-          <div>
-            <h4>Recording mode</h4>
-            <p>
-              Manage how surveillance footage is saved.
-            </p>
-          </div>
-
-          <span className={
-            status.recording
-              ? 'camera-record-badge active'
-              : 'camera-record-badge'
-          }>
-
-            {status.recording
-              ? '● RECORDING'
-              : status.recordingEnabled
-                ? 'ARMED'
-                : 'STANDBY'
-            }
-
-          </span>
-
-        </div>
-
-        <div className="camera-mode-switch">
-
-          <button
-            disabled={busy}
-            className={
-              status.mode === 'manual'
-                ? 'selected'
-                : ''
-            }
-            onClick={() => changeMode('manual')}
-          >
-            Manual
-          </button>
-
-          <button
-            disabled={busy}
-            className={
-              status.mode === 'automatic'
-                ? 'selected'
-                : ''
-            }
-            onClick={() => changeMode('automatic')}
-          >
-            Automatic
-          </button>
-
-        </div>
-
-
-        {status.mode === 'manual' ? (
-
-          <div className="camera-record-actions">
-
-            <button
-              className="camera-button primary"
-              disabled={
-                busy ||
-                !status.online ||
-                status.recordingEnabled
-              }
-              onClick={startRecording}
-            >
-              <Circle size={17} />
-              Start recording
-            </button>
-
-            <button
-              className="camera-button danger"
-              disabled={
-                busy ||
-                !status.recordingEnabled
-              }
-              onClick={stopRecording}
-            >
-              <Square size={16} />
-              Stop recording
-            </button>
-
-          </div>
-
-        ) : (
-
-          <div className="camera-auto-info">
-
-            <Video size={20} />
+          <div className="camera-record-header">
 
             <div>
-
-              <strong>Automatic recording enabled</strong>
-
+              <h4>Recording mode</h4>
               <p>
-                Footage is recorded whenever the
-                camera stream is available.
+                Manage how surveillance footage is saved.
               </p>
+            </div>
 
+            <span className={
+              status.recording
+                ? 'camera-record-badge active'
+                : 'camera-record-badge'
+            }>
+
+              {status.recording
+                ? '● RECORDING'
+                : status.recordingEnabled
+                  ? 'ARMED'
+                  : 'STANDBY'
+              }
+
+            </span>
+
+          </div>
+
+          <div className="camera-mode-switch">
+
+            <button
+              disabled={busy}
+              className={
+                status.mode === 'manual'
+                  ? 'selected'
+                  : ''
+              }
+              onClick={() => changeMode('manual')}
+            >
+              Manual
+            </button>
+
+            <button
+              disabled={busy}
+              className={
+                status.mode === 'automatic'
+                  ? 'selected'
+                  : ''
+              }
+              onClick={() => changeMode('automatic')}
+            >
+              Automatic
+            </button>
+
+          </div>
+
+
+          {status.mode === 'manual' ? (
+
+            <div className="camera-record-actions">
+
+              <button
+                className="camera-button primary"
+                disabled={
+                  busy ||
+                  !status.online ||
+                  status.recordingEnabled
+                }
+                onClick={startRecording}
+              >
+                <Circle size={17} />
+                Start recording
+              </button>
+
+              <button
+                className="camera-button danger"
+                disabled={
+                  busy ||
+                  !status.recordingEnabled
+                }
+                onClick={stopRecording}
+              >
+                <Square size={16} />
+                Stop recording
+              </button>
+
+            </div>
+
+          ) : (
+
+            <div className="camera-auto-info">
+
+              <Video size={20} />
+
+              <div>
+
+                <strong>Automatic recording enabled</strong>
+
+                <p>
+                  Footage is recorded whenever the
+                  camera stream is available.
+                </p>
+
+              </div>
+
+            </div>
+
+          )}
+
+          {error && (
+            <div className="camera-message error">
+              {error}
+            </div>
+          )}
+
+          {notice && (
+            <div className="camera-message success">
+              {notice}
+            </div>
+          )}
+
+        </Panel>
+
+
+        {/* STORAGE INFORMATION (STACKED VERTICALLY) */}
+
+        <div className="camera-storage-grid">
+
+          <div className="camera-storage-card">
+
+            <FolderOpen size={23} />
+
+            <div>
+              <span>Saved recordings</span>
+              <strong>{recordings.length}</strong>
             </div>
 
           </div>
 
-        )}
+          <div className="camera-storage-card">
 
-        {error && (
-          <div className="camera-message error">
-            {error}
-          </div>
-        )}
+            <HardDrive size={23} />
 
-        {notice && (
-          <div className="camera-message success">
-            {notice}
-          </div>
-        )}
+            <div>
+              <span>Storage used</span>
+              <strong>{storage} MB</strong>
+            </div>
 
-      </Panel>
-
-
-      {/* STORAGE INFORMATION */}
-
-      <div className="camera-storage-grid">
-
-        <div className="camera-storage-card">
-
-          <FolderOpen size={23} />
-
-          <div>
-            <span>Saved recordings</span>
-            <strong>{recordings.length}</strong>
-          </div>
-
-        </div>
-
-        <div className="camera-storage-card">
-
-          <HardDrive size={23} />
-
-          <div>
-            <span>Storage used</span>
-            <strong>{storage} MB</strong>
           </div>
 
         </div>
