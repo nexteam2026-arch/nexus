@@ -2724,3 +2724,49 @@ main { min-width: 0; }
   color: #f87171;
   font-size: 0.85rem;
 }
+/* ==============================
+   VERIFIED ROBOT STATUS
+============================== */
+
+.auth-verified-robot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  margin: 0 0 22px;
+  border: 1px solid rgba(34, 197, 94, 0.25);
+  background: rgba(34, 197, 94, 0.08);
+  border-radius: 10px;
+  color: #22c55e;
+}
+
+.auth-verified-robot > svg {
+  flex-shrink: 0;
+}
+
+.auth-verified-robot strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-verified-robot p {
+  margin: 5px 0 0;
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+/* ==============================
+   VERIFIED NEX ID INPUT
+============================== */
+
+.verified-nex-input {
+  cursor: default;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.verified-lock-icon {
+  color: #22c55e;
+  flex-shrink: 0;
+}
