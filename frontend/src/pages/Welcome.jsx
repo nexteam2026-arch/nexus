@@ -1,7 +1,8 @@
 import { ArrowRight, Bot } from 'lucide-react'
 import logo from '/imgs/logo.png'
+import { AdminLoginButton } from '../components/AdminLoginButton'
 
-export default function Welcome({ onLogin, onAddRobot }) {
+export default function Welcome({ onLogin, onAddRobot, onAdminLogin }) {
   return (
     <main className="auth-screen welcome-screen">
       <section className="auth-wrap welcome-wrap">
@@ -12,12 +13,13 @@ export default function Welcome({ onLogin, onAddRobot }) {
           </div>
 
           <div className="welcome-actions">
-            <button className="auth-submit" onClick={onLogin}>
+            <button className="auth-submit" onClick={onLogin} type="button">
               LOGIN <ArrowRight size={18} />
             </button>
-            <button className="welcome-add-robot" onClick={onAddRobot}>
+            <button className="welcome-add-robot" onClick={onAddRobot} type="button">
               <Bot size={19} /> ADD A ROBOT <ArrowRight size={18} />
             </button>
+            <AdminLoginButton onAdminLogin={onAdminLogin} />
           </div>
         </div>
         <p className="auth-foot">NEXUS CONTROL SYSTEM <span>•</span> DASHBOARD ACCESS</p>

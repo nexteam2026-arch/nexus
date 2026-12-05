@@ -7,6 +7,8 @@ import { pool, initDatabase } from './Config/db.js'
 import createCameraRouter from './routes/camera.js'
 import createNetworkRouter from './routes/network.js'
 import robotRoutes from './routes/robots.js';
+import adminRoutes from './routes/admin.js';
+
 
 dotenv.config()
 
@@ -40,6 +42,9 @@ app.set('json replacer', (key, value) =>
 
 //ROBOT SCAN ID=======
 app.use('/api/robots', robotRoutes);
+
+//ADMIN================
+app.use('/api/admin', adminRoutes);
 
 // ========================================
 // LIVE SENSOR MONITORING
@@ -138,32 +143,32 @@ function requireAuth(req, res, next) {
 
 async function requireAdmin(req, res, next) {
   try {
-    const adminNexId = String(process.env.ADMIN_NEX_ID || '').trim().toUpperCase()
-    const userNexId = String(req.user?.nexId || '').trim().toUpperCase()
+    const configuredAdmin = String(process.env.NEX_ADMIN || '').trim()
+    const adminUser = req.admin || req.user || {}
+    const currentUsername = String(adminUser.username || '').trim()
 
-    if (!adminNexId || !userNexId || userNexId !== adminNexId) {
+    if (!configuredAdmin || !currentUsername || currentUsername !== configuredAdmin) {
       return res.status(403).json({
-        message: 'Administrator access required'
+        message: 'Administrator access required',
       })
     }
 
-    // Confirm the account still exists in the current database.
-    const rows = await pool.query(
-      `SELECT id FROM users WHERE id = ? AND nex_id = ? LIMIT 1`,
-      [req.user.id, userNexId]
+    const [rows] = await pool.query(
+      'SELECT id FROM nexus_db.Admin WHERE id = ? AND username = ? LIMIT 1',
+      [adminUser.id, currentUsername]
     )
 
-    if (!rows.length) {
+    if (!rows || rows.length === 0) {
       return res.status(403).json({
-        message: 'Administrator access required'
+        message: 'Administrator access required',
       })
     }
 
-    next()
+    return next()
   } catch (error) {
     console.error('[ADMIN ERROR]', error)
-    res.status(500).json({
-      message: 'Failed to verify administrator'
+    return res.status(500).json({
+      message: 'Failed to verify administrator',
     })
   }
 }

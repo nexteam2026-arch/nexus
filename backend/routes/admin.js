@@ -1,0 +1,61 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { pool } from '../Config/db.js';
+
+const router = express.Router();
+
+router.post('/login', async (req, res) => {
+  try {
+    const username = String(req.body?.username || '').trim();
+    const password = String(req.body?.password || '');
+
+    if (!username || !password) {
+      return res.status(400).json({ message: 'Username and password are required.' });
+    }
+
+    const configuredAdmin = String(process.env.NEX_ADMIN || '').trim();
+    if (!configuredAdmin) {
+      return res.status(500).json({ message: 'NEX_ADMIN is not configured on the server.' });
+    }
+
+    if (username !== configuredAdmin) {
+      return res.status(401).json({ message: 'Invalid admin credentials.' });
+    }
+
+    const queryResult = await pool.query(
+      'SELECT id, username, password_hash FROM nexus_db.Admin WHERE username = ? LIMIT 1',
+      [username]
+    );
+    const rows = Array.isArray(queryResult) && Array.isArray(queryResult[0])
+      ? queryResult[0]
+      : queryResult;
+
+    const admin = Array.isArray(rows) ? rows[0] : undefined;
+    if (!admin || typeof admin.password_hash !== 'string' || !admin.password_hash) {
+      return res.status(401).json({ message: 'Invalid admin credentials.' });
+    }
+
+    const isMatch = await bcrypt.compare(password, admin.password_hash);
+    if (!isMatch) {
+      return res.status(401).json({ message: 'Invalid admin credentials.' });
+    }
+
+    const token = jwt.sign(
+      { id: admin.id, username: admin.username, role: 'admin' },
+      process.env.JWT_SECRET || 'nexus_dev_secret',
+      { expiresIn: '12h' }
+    );
+
+    return res.status(200).json({
+      message: 'Admin login successful.',
+      token,
+      admin: { id: admin.id, username: admin.username, role: 'admin' },
+    });
+  } catch (err) {
+    console.error('Error in POST /api/admin/login:', err);
+    return res.status(500).json({ message: 'Server error during admin login.' });
+  }
+});
+
+export default router;
