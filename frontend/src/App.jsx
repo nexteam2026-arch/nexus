@@ -278,15 +278,18 @@ function CustomerApp() {
   // ==============================
 
   useEffect(() => {
-
-    if (
-      accountMode !== 'office' &&
-      page === 'attendance'
-    ) {
-      setPage('dashboard')
+    // Do not run access checks until the saved session has been restored.
+    // During the initial render currentUser is null, so accountMode temporarily
+    // looks like 'house'. Redirecting at that moment loses the saved page.
+    if (authChecking || !authenticated || !currentUser) {
+      return
     }
 
-  }, [accountMode, page])
+    // Attendance is available only to Office mode accounts.
+    if (accountMode !== 'office' && page === 'attendance') {
+      setPage('dashboard')
+    }
+  }, [authChecking, authenticated, currentUser, accountMode, page])
 
   // ==============================
   // PAGE ACCESS CONTROL
