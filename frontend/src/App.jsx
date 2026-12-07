@@ -59,7 +59,15 @@ function CustomerApp() {
   // CURRENT PAGE
   // ==============================
 
-  const [page, setPage] = useState('dashboard')
+  const [page, setPage] = useState(() => {
+    const savedPage = sessionStorage.getItem('nexus-current-page')
+    const allowedPages = ['dashboard', 'warning', 'camera', 'attendance', 'network', 'about']
+    return allowedPages.includes(savedPage) ? savedPage : 'dashboard'
+  })
+
+  useEffect(() => {
+    sessionStorage.setItem('nexus-current-page', page)
+  }, [page])
   const [entryPage, setEntryPage] = useState('welcome')
 
   // ==============================
@@ -85,58 +93,66 @@ function CustomerApp() {
   // ==============================
 
   useEffect(() => {
+    let cancelled = false
 
-    const token = localStorage.getItem('nexus-token')
+    async function restoreSession() {
+      const adminToken = localStorage.getItem('nexus_admin_token')
+      const userToken = localStorage.getItem('nexus-token')
+      const token = adminToken || userToken
 
-    if (!token) {
-      setAuthChecking(false)
-      return
-    }
+      if (!token) {
+        if (!cancelled) {
+          setCurrentUser(null)
+          setAuthenticated(false)
+          setAuthChecking(false)
+        }
+        return
+      }
 
-    fetch(`${API_URL}/api/auth/me`, {
-      headers: {
-        Authorization: `Bearer ${token}`
-      },
-    })
+      const isAdmin = Boolean(adminToken)
+      const endpoint = isAdmin ? '/api/admin/me' : '/api/auth/me'
 
-      .then(async (response) => {
-
+      try {
+        const response = await fetch(`${API_URL}${endpoint}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
         const data = await response.json().catch(() => ({}))
 
         if (!response.ok) {
-          throw new Error(
-            data.message || 'Session expired'
-          )
+          throw new Error(data.message || 'Session expired')
         }
 
         if (!data.user?.mode) {
-          throw new Error(
-            'Account mode missing from server response'
-          )
+          throw new Error('Account mode missing from server response')
         }
 
+        if (isAdmin && data.user.role !== 'admin') {
+          throw new Error('Invalid administrator session')
+        }
+
+        if (cancelled) return
+
+        // Keep the active token available to existing protected API calls.
+        localStorage.setItem('nexus-token', token)
         setCurrentUser(data.user)
         setAuthenticated(true)
-
-      })
-
-      .catch((error) => {
-
+        setVerifiedRobot(null)
+      } catch (error) {
         console.error('[AUTH SESSION ERROR]', error)
-
         localStorage.removeItem('nexus-token')
+        localStorage.removeItem('nexus_admin_token')
 
-        setCurrentUser(null)
-        setAuthenticated(false)
+        if (!cancelled) {
+          setCurrentUser(null)
+          setAuthenticated(false)
+        }
+      } finally {
+        if (!cancelled) setAuthChecking(false)
+      }
+    }
 
-      })
-
-      .finally(() => {
-
-        setAuthChecking(false)
-
-      })
-
+    restoreSession()
+    return () => { cancelled = true }
   }, [API_URL])
 
   // ==============================
@@ -171,13 +187,16 @@ function CustomerApp() {
   // ==============================
 
   function handleAdminLogin(adminData, token) {
+    const savedToken = token || localStorage.getItem('nexus_admin_token')
 
-    const savedToken =
-      token || localStorage.getItem('nexus_admin_token')
-
-    if (savedToken) {
-      localStorage.setItem('nexus-token', savedToken)
+    if (!savedToken) {
+      console.error('[NEXUS] Admin login did not return a token')
+      return
     }
+
+    // Keep the Admin marker separate while preserving the shared API token.
+    localStorage.setItem('nexus_admin_token', savedToken)
+    localStorage.setItem('nexus-token', savedToken)
 
     const adminName = adminData?.username || 'adNEX'
 
@@ -210,6 +229,7 @@ function CustomerApp() {
       return
     }
 
+    localStorage.removeItem('nexus_admin_token')
     localStorage.setItem('nexus-token', data.token)
 
     setCurrentUser(data.user)
@@ -226,6 +246,7 @@ function CustomerApp() {
 
     localStorage.removeItem('nexus-token')
     localStorage.removeItem('nexus_admin_token')
+    sessionStorage.removeItem('nexus-current-page')
 
     setCurrentUser(null)
     setVerifiedRobot(null)
