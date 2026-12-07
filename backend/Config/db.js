@@ -3,15 +3,22 @@ import dotenv from 'dotenv'
 
 dotenv.config()
 
-export const pool = mariadb.createPool({
-  host: process.env.DB_HOST || 'localhost',
-  port: Number(process.env.DB_PORT) || 3306,
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'nexus_db',
-  connectionLimit: 5,
-})
+console.log('[NEXUS DB] TLS enabled: true')
 
+export const pool = mariadb.createPool({
+  host: process.env.DB_HOST,
+  port: Number(process.env.DB_PORT) || 4000,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME || 'nexus_db',
+
+  ssl: {
+    rejectUnauthorized: true
+  },
+
+  connectionLimit: 5,
+  connectTimeout: 15000,
+})
 export async function initDatabase() {
 
   let conn
