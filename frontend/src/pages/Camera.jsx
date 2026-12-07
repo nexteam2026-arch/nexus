@@ -20,11 +20,15 @@ import { Panel, Badge } from '../components/ui'
 
 const CAM_URL = import.meta.env.VITE_CAM_URL
 
-const API_URL = (
-  import.meta.env.VITE_API_URL ||
-  API_URL
+const CAMERA_API_URL = (
+  import.meta.env.VITE_CAMERA_API_URL ||
+  'http://127.0.0.1:5000'
 ).replace(/\/api\/?$/, '').replace(/\/$/, '')
 
+const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  'https://nexus-backend-s9vx.onrender.com'
+).replace(/\/api\/?$/, '').replace(/\/$/, '')
 
 // ========================================
 // AUTHENTICATED CAMERA API
