@@ -22,7 +22,7 @@ const CAM_URL = import.meta.env.VITE_CAM_URL
 
 const API_URL = (
   import.meta.env.VITE_API_URL ||
-  'http://localhost:5000'
+  API_URL
 ).replace(/\/api\/?$/, '').replace(/\/$/, '')
 
 
@@ -39,7 +39,7 @@ async function cameraRequest(endpoint, options = {}) {
   }
 
   const response = await fetch(
-    `${API_URL}/api/camera${endpoint}`,
+    `${CAMERA_API_URL}/api/camera${endpoint}`,
     {
       ...options,
       headers: {
