@@ -155,7 +155,7 @@ async function requireAdmin(req, res, next) {
     }
 
     const [rows] = await pool.query(
-      'SELECT id FROM nexus_db.Admin WHERE id = ? AND username = ? LIMIT 1',
+      'SELECT id FROM nexus_db.admin WHERE id = ? AND username = ? LIMIT 1',
       [adminUser.id, currentUsername]
     )
 
