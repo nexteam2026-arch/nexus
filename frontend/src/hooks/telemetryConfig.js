@@ -22,8 +22,9 @@ export const deriveState = ({ gas, flame, distance }) =>
 
 // Fetch authenticated robot telemetry
 export async function fetchRobotStatus() {
-
-  const token = localStorage.getItem('nexus-token')
+  const token =
+    localStorage.getItem('nexus-token') ||
+    localStorage.getItem('nexus_admin_token')
 
   if (!token) {
     throw new Error('Authentication token missing. Please log in again.')
@@ -31,12 +32,10 @@ export async function fetchRobotStatus() {
 
   const res = await fetch(`${API}/api/status`, {
     method: 'GET',
-
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-
     cache: 'no-store',
   })
 

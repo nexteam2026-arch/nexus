@@ -93,15 +93,15 @@ export function useTelemetry() {
   // Backend polling
   useEffect(() => {
 
-    const tick = async () => {
+   const tick = async () => {
+      const token =
+        localStorage.getItem('nexus-token') ||
+        localStorage.getItem('nexus_admin_token')
 
-      if (API) {
-
+      if (API && token) {
         try {
-
           const data = await fetchRobotStatus()
 
-          // Do not overwrite saved mode
           if (typeof data.distance === 'number') {
             setDistance(data.distance)
           }
@@ -111,7 +111,10 @@ export function useTelemetry() {
           }
 
           syncBattery(data.battery)
-          syncGasFlame(data)
+          syncGasFlame({
+            ...data,
+            online: Boolean(data.sensorOnline),
+          })
           syncCamera(data.camUrl)
           syncAttendance(data.attendance)
 
