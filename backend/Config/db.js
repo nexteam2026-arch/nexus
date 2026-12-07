@@ -9,7 +9,11 @@ export const pool = mariadb.createPool({
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'nexus_db',
+
+  ssl: process.env.DB_SSL === 'true',
+
   connectionLimit: 5,
+  connectTimeout: 15000,
 })
 
 export async function initDatabase() {
