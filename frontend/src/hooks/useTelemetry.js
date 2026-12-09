@@ -31,6 +31,12 @@ export function useTelemetry() {
 
   const wasHazard = useRef(false)
   const seenAlertIds = useRef(new Set())
+  // Clear displayed alert history
+const onClearAlerts = useCallback(() => {
+  setEvents(previous =>
+    previous.filter(event => event.level === 'info')
+  )
+}, [])
 
   // Event logging
   const log = useCallback(
@@ -258,11 +264,12 @@ export function useTelemetry() {
     },
 
     gasHistory,
-    events,
-    attendance,
-    tapCard,
-    setMode,
-    GAS_LIMIT,
+events,
+onClearAlerts,
+attendance,
+tapCard,
+setMode,
+GAS_LIMIT,
 
   }
 
