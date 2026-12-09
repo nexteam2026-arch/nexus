@@ -38,7 +38,7 @@ router.post('/login', async (req, res) => {
     }
 
     const adminResult = await pool.query(
-      'SELECT id, username, password_hash FROM nexus_db.Admin WHERE username = ? LIMIT 1',
+      'SELECT id, username, password_hash FROM nexus_db.admin WHERE username = ? LIMIT 1',
       [username]
     )
     const adminRows = getRows(adminResult)
@@ -112,7 +112,7 @@ router.get('/me', async (req, res) => {
     }
 
     const adminResult = await pool.query(
-      'SELECT id, username FROM nexus_db.Admin WHERE id = ? AND username = ? LIMIT 1',
+      'SELECT id, username FROM nexus_db.admin WHERE id = ? AND username = ? LIMIT 1',
       [decoded.id, decoded.username]
     )
     const adminRows = getRows(adminResult)
