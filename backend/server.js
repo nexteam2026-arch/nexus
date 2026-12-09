@@ -9,6 +9,7 @@ import createNetworkRouter from './routes/network.js'
 import robotRoutes from './routes/robots.js';
 import adminRoutes from './routes/admin.js';
 import technicianRoutes from './routes/technician.js'
+import alertRoutes from './routes/alerts.js'
 
 dotenv.config()
 
@@ -46,7 +47,12 @@ app.use('/api/robots', robotRoutes);
 //ADMIN================
 app.use('/api/admin', adminRoutes);
 
-app.use('/api/technician', technicianRoutes)
+//TECHNICIAN================
+app.use('/api/technician', technicianRoutes);
+
+//ALERTS================
+app.use('/api', alertRoutes)
+
 // ========================================
 // LIVE SENSOR MONITORING
 // ========================================

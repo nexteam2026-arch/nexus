@@ -5,7 +5,8 @@ import {
   TriangleAlert,
   Wind,
   ShieldCheck,
-  WifiOff
+  WifiOff,
+  Trash2
 } from 'lucide-react'
 
 import { Panel, Sparkline, time } from '../components/ui'
@@ -16,11 +17,13 @@ const API_URL =
 const GAS_LIMIT = 3000
 const MAX_HISTORY = 60
 
-export function Warnings({ events = [] }) {
+export function Warnings({ events = [] , onClearAlerts }) {
 
   const [sensor, setSensor] = useState(null)
   const [gasHistory, setGasHistory] = useState([])
   const [online, setOnline] = useState(false)
+  const [clearedIds, setClearedIds] = useState(() => new Set())
+  const [confirmClear, setConfirmClear] = useState(false)
 
   // Fetch live sensor readings every second
   useEffect(() => {
@@ -91,6 +94,44 @@ export function Warnings({ events = [] }) {
 
   }, [])
 
+  // Clear history button
+  async function handleConfirmClearHistory() {
+    const token =
+      localStorage.getItem('nexus-token') ||
+      localStorage.getItem('nexus_admin_token')
+
+    try {
+      const res = await fetch(`${API_URL}/api/alerts`, {
+        method: 'DELETE',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        }
+      })
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`)
+      }
+
+      setClearedIds(previous => {
+        const next = new Set(previous)
+        events.forEach(item => {
+          if (item.level !== 'info' && item.id != null) {
+            next.add(item.id)
+          }
+        })
+        return next
+      })
+
+      if (typeof onClearAlerts === 'function') {
+        onClearAlerts()
+      }
+
+      setConfirmClear(false)
+    } catch (error) {
+      console.error('Clear history error:', error)
+    }
+  }
+
   // Sensor states
   const latestGas = sensor?.gas ?? null
 
@@ -106,7 +147,7 @@ export function Warnings({ events = [] }) {
     gasDetected && fireDetected
 
   const alerts = events.filter(
-    e => e.level !== 'info'
+    e => e.level !== 'info' && !clearedIds.has(e.id)
   )
 
   const chartData =
@@ -311,6 +352,17 @@ export function Warnings({ events = [] }) {
         <Panel
           title="Alert history"
           icon={TriangleAlert}
+          action={
+              <button
+                type="button"
+                className="camera-button secondary"
+                disabled={alerts.length === 0 || confirmClear}
+                onClick={() => setConfirmClear(true)}
+              >
+                <Trash2 size={15} />
+                Clear history
+              </button>
+            }
         >
 
           {alerts.length === 0 ? (
@@ -343,6 +395,85 @@ export function Warnings({ events = [] }) {
         </Panel>
 
       </div>
+      {/* CLEAR HISTORY POP-UP */}
+      {confirmClear && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 50,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            background: 'rgba(2, 6, 23, 0.72)',
+            backdropFilter: 'blur(3px)'
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '400px',
+              padding: '20px',
+              borderRadius: '12px',
+              border: '1px solid rgba(239, 68, 68, 0.6)',
+              background: '#0f172a',
+              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.6)'
+            }}
+          >
+            <strong
+              style={{
+                display: 'block',
+                fontSize: '16px',
+                marginBottom: '8px',
+                color: '#f8fafc'
+              }}
+            >
+              Clear alert history
+            </strong>
+
+            <p
+              style={{
+                margin: '0 0 18px',
+                color: '#cbd5e1',
+                fontSize: '14px'
+              }}
+            >
+              Are you sure, you want to clear history?
+            </p>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '10px'
+              }}
+            >
+              <button
+                type="button"
+                className="camera-button secondary"
+                onClick={() => setConfirmClear(false)}
+              >
+                No
+              </button>
+
+              <button
+                type="button"
+                className="camera-button secondary"
+                style={{
+                  borderColor: 'rgba(239, 68, 68, 0.7)',
+                  color: '#fca5a5'
+                }}
+                onClick={handleConfirmClearHistory}
+              >
+                Yes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
 
