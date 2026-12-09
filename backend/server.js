@@ -174,6 +174,43 @@ async function requireAdmin(req, res, next) {
   }
 }
 
+// ==============================
+// OFFICE MODE ACCESS MIDDLEWARE
+// ==============================
+
+async function requireOffice(req, res, next) {
+  try {
+    const rows = await pool.query(
+      `SELECT u.id, u.nex_id, r.mode
+       FROM users u
+       INNER JOIN robots r ON r.nex_id = u.nex_id
+       WHERE u.id = ? AND u.nex_id = ?
+       LIMIT 1`,
+      [req.user.id, req.user.nexId]
+    )
+
+    if (!rows.length) {
+      return res.status(403).json({
+        message: 'Unauthorized user'
+      })
+    }
+
+    if (String(rows[0].mode).toLowerCase() !== 'office') {
+      return res.status(403).json({
+        message: 'RFID attendance requires Office mode'
+      })
+    }
+
+    return next()
+
+  } catch (error) {
+    console.error('[OFFICE ACCESS ERROR]', error)
+
+    return res.status(500).json({
+      message: 'Failed to verify Office mode access'
+    })
+  }
+}
 
 // ==============================
 // RFID DEVICE AUTHENTICATION
@@ -624,7 +661,7 @@ app.post(
 app.get(
   '/api/employees',
   requireAuth,
-  requireAdmin,
+  requireOffice,
   async (req, res) => {
 
     try {
@@ -660,7 +697,7 @@ app.get(
 // NEXT EMPLOYEE ID
 // ==============================
 
-app.get('/api/employees/next-id', requireAuth, requireAdmin, async (req, res) => {
+app.get('/api/employees/next-id', requireAuth, requireOffice, async (req, res) => {
   try {
     const rows = await pool.query(`
       SELECT COALESCE(MAX(CAST(SUBSTRING(employee_id, 5) AS UNSIGNED)), 0) AS max_id
@@ -766,7 +803,7 @@ function checkRegistrationExpiry() {
 app.post(
   '/api/rfid/register/start',
   requireAuth,
-  requireAdmin,
+  requireOffice,
   async (req, res) => {
 
     try {
@@ -855,7 +892,7 @@ app.post(
 app.get(
   '/api/rfid/register/status',
   requireAuth,
-  requireAdmin,
+  requireOffice,
   (req, res) => {
 
     checkRegistrationExpiry()
@@ -881,7 +918,7 @@ app.get(
 app.post(
   '/api/rfid/register/cancel',
   requireAuth,
-  requireAdmin,
+  requireOffice,
   (req, res) => {
 
     checkRegistrationExpiry()
@@ -1339,7 +1376,7 @@ app.post('/api/attendance', requireDevice, (req, res) => {
 // GET ATTENDANCE LOGS
 // ==============================
 
-app.get('/api/attendance', requireAuth, requireAdmin, async (req, res) => {
+app.get('/api/attendance', requireAuth, requireOffice, async (req, res) => {
   try {
 
     const rows = await pool.query(`
