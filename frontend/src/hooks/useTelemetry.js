@@ -125,38 +125,36 @@ const onClearAlerts = useCallback(() => {
           syncAttendance(data.attendance)
 
           // Backend alert history
-          if (
-            Array.isArray(data.alerts) &&
-            data.alerts.length > 0
-          ) {
+          // Synchronize active alerts with the backend
+if (Array.isArray(data.alerts)) {
 
-            const freshAlerts = data.alerts
-              .filter(
-                (a) => !seenAlertIds.current.has(a.id)
-              )
-              .map((a) => {
+  const serverAlerts = data.alerts.map(a => ({
+    ...a,
+    id: String(a.id),
+    level: a.level || 'critical',
+    time: a.time
+      ? new Date(a.time)
+      : new Date()
+  }))
 
-                seenAlertIds.current.add(a.id)
+  setEvents(existing => {
 
-                return {
-                  ...a,
-                  level: a.level || 'critical',
-                  time: a.time
-                    ? new Date(a.time)
-                    : new Date(),
-                }
+    const infoEvents = existing.filter(
+      event => event.level === 'info'
+    )
 
-              })
+    return [
+      ...serverAlerts,
+      ...infoEvents
+    ]
+      .sort(
+        (a, b) => new Date(b.time) - new Date(a.time)
+      )
+      .slice(0, 60)
 
-            if (freshAlerts.length > 0) {
+  })
 
-              setEvents((existing) =>
-                [...freshAlerts, ...existing].slice(0, 60)
-              )
-
-            }
-
-          }
+}
 
         } catch (error) {
 
