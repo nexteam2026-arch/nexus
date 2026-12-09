@@ -31,8 +31,31 @@ export function useTelemetry() {
 
   const wasHazard = useRef(false)
   const seenAlertIds = useRef(new Set())
+
+const clearedAlertIds = useRef(new Set())
+
+useEffect(() => {
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem('nexus-cleared-alerts') || '[]'
+    )
+
+    clearedAlertIds.current = new Set(saved.map(String))
+  } catch {
+    clearedAlertIds.current = new Set()
+  }
+}, [])
   // Clear displayed alert history
 const onClearAlerts = useCallback(() => {
+  seenAlertIds.current.forEach(id => {
+    clearedAlertIds.current.add(String(id))
+  })
+
+  localStorage.setItem(
+    'nexus-cleared-alerts',
+    JSON.stringify([...clearedAlertIds.current])
+  )
+
   setEvents(previous =>
     previous.filter(event => event.level === 'info')
   )
