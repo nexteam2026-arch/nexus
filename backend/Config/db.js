@@ -220,6 +220,18 @@ export async function initDatabase() {
       )
     `)
 
+      // ==============================
+// HAZARD CLEAR STATUS TABLE
+// ==============================
+
+await conn.query(`
+  CREATE TABLE IF NOT EXISTS hazard_clear_status (
+    user_id VARCHAR(64) NOT NULL PRIMARY KEY,
+    cleared_at DATETIME(3) NOT NULL
+      DEFAULT CURRENT_TIMESTAMP(3)
+  )
+`)
+
     // ==============================
     // DATABASE STATUS
     // ==============================
@@ -236,6 +248,7 @@ export async function initDatabase() {
     console.log('RFID unassignment: Enabled')
     console.log('Employee ID format: EMP-00001')
     console.log('Removal timestamp: Ready')
+    console.log('Hazard clear status table: Ready')
     console.log('================================')
 
   } finally {

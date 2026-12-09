@@ -436,11 +436,22 @@ app.get('/api/status', requireAuth, async (req, res) => {
     const [telemetryRows, alertRows, attendanceRows] = await Promise.all([
       pool.query('SELECT * FROM telemetry_logs ORDER BY id DESC LIMIT 1'),
       pool.query(`
-        SELECT id, level, message, created_at
-        FROM hazard_alerts
-        ORDER BY id DESC
-        LIMIT 60
-      `),
+  SELECT
+    h.id,
+    h.level,
+    h.message,
+    h.created_at
+  FROM hazard_alerts h
+  LEFT JOIN hazard_clear_status c
+    ON c.user_id = ?
+  WHERE h.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+    AND (
+      c.cleared_at IS NULL
+      OR h.created_at > c.cleared_at
+    )
+  ORDER BY h.id DESC
+  LIMIT 60
+`, [String(req.user.id)]),
       pool.query(`
         SELECT a.id, a.uid, a.name, a.event_type, a.recorded_at,
                e.employee_id
@@ -1477,6 +1488,150 @@ app.get('/api/hazards', async (req, res) => {
     })
 
   }
+})
+
+  // ==============================
+// HISTORICAL HAZARD ALERTS
+// ==============================
+
+app.get('/api/hazards/history', requireAuth, async (req, res) => {
+  try {
+    const { from, to, before } = req.query
+
+    const conditions = []
+    const params = []
+
+    function validDate(value) {
+      if (
+        typeof value !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(value)
+      ) return false
+
+      const date = new Date(`${value}T00:00:00Z`)
+
+      return !Number.isNaN(date.getTime()) &&
+        date.toISOString().slice(0, 10) === value
+    }
+
+    if (
+      (from !== undefined && !validDate(from)) ||
+      (to !== undefined && !validDate(to)) ||
+      (from && to && from > to)
+    ) {
+      return res.status(400).json({
+        message: 'Invalid date range'
+      })
+    }
+
+    // Convert Indian calendar dates to UTC.
+    if (from) {
+      conditions.push(
+        "created_at >= DATE_SUB(?, INTERVAL 330 MINUTE)"
+      )
+      params.push(`${from} 00:00:00`)
+    }
+
+    if (to) {
+      conditions.push(
+        "created_at < DATE_SUB(DATE_ADD(?, INTERVAL 1 DAY), INTERVAL 330 MINUTE)"
+      )
+      params.push(`${to} 00:00:00`)
+    }
+
+    if (before !== undefined) {
+      if (!/^\d+$/.test(String(before))) {
+        return res.status(400).json({
+          message: 'Invalid history cursor'
+        })
+      }
+
+      conditions.push('id < ?')
+      params.push(String(before))
+    }
+
+    const where = conditions.length
+      ? `WHERE ${conditions.join(' AND ')}`
+      : ''
+
+    const rows = await pool.query(`
+      SELECT
+        CAST(id AS CHAR) AS id,
+        level,
+        message,
+        created_at
+      FROM hazard_alerts
+      ${where}
+      ORDER BY id DESC
+      LIMIT 101
+    `, params)
+
+    const hasMore = rows.length > 100
+    const records = rows.slice(0, 100)
+
+    res.json({
+      success: true,
+      alerts: records,
+      hasMore,
+      nextCursor: hasMore
+        ? records[records.length - 1].id
+        : null
+    })
+
+  } catch (error) {
+    console.error('[HAZARD HISTORY ERROR]', error)
+
+    res.status(500).json({
+      message: 'Failed to fetch hazard history'
+    })
+  }
+})
+
+// ==============================
+// CLEAR DISPLAYED HAZARD HISTORY
+// ==============================
+
+app.post('/api/hazards/clear', requireAuth, async (req, res) => {
+
+  try {
+
+    const userId = String(req.user.id ?? '')
+
+    if (!userId) {
+      return res.status(401).json({
+        message: 'Invalid user session'
+      })
+    }
+
+    await pool.query(`
+      INSERT INTO hazard_clear_status (
+        user_id,
+        cleared_at
+      )
+      VALUES (?, CURRENT_TIMESTAMP(3))
+      ON DUPLICATE KEY UPDATE
+        cleared_at = CURRENT_TIMESTAMP(3)
+    `, [userId])
+
+    console.log(
+      `[HAZARDS] History cleared for user ${userId}`
+    )
+
+    return res.json({
+      success: true,
+      message: 'Alert history cleared successfully'
+    })
+
+  } catch (error) {
+
+    console.error('[CLEAR HAZARDS ERROR]', error)
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to clear alert history'
+    })
+
+  }
+
 })
 
 // ==============================
