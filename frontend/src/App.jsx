@@ -632,14 +632,11 @@ function CustomerApp() {
           {page === 'dashboard' && (
 
             <Dashboard
-
-              t={t}
-
-              setMode={() => {}}
-
-              userMode={accountMode}
-
-            />
+  t={t}
+  setMode={() => {}}
+  userMode={accountMode}
+  userRole={currentUser?.role}
+/>
 
           )}
 
