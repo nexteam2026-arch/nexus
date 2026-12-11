@@ -95,6 +95,11 @@ export default function Dashboard({
               </Badge>
             </dd>
           </dl>
+          {t.online && !t.sensorOnline && (
+  <p className="muted" role="status">
+    Connected — waiting for fresh sensor data.
+  </p>
+)}
 
           {/* Remote Control Button */}
           {isAdmin && REMOTE_URL && (

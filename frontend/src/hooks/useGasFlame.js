@@ -9,7 +9,7 @@ export const GAS_LIMIT = 3000
 
 const MAX_HISTORY = 60
 const FETCH_INTERVAL = 1000
-
+const ROBOT_TIMEOUT = 15000
 export function useGasFlame(
   initialGas = 0,
   initialFlame = false
@@ -22,6 +22,7 @@ export function useGasFlame(
   const [gasAlert, setGasAlert] = useState(false)
   const [gasReady, setGasReady] = useState(false)
   const [sensorOnline, setSensorOnline] = useState(false)
+  const [robotOnline, setRobotOnline] = useState(false)
   const [lastUpdated, setLastUpdated] = useState(null)
 
   // Real-time sensor monitoring
@@ -31,9 +32,16 @@ export function useGasFlame(
     let timer
     let controller
     let lastSample = null
+    let robotDeadline = 0
+
+const connectionTimer = setInterval(() => {
+  if (performance.now() >= robotDeadline) {
+    setRobotOnline(false)
+  }
+}, 250)
 
     async function fetchSensors() {
-
+      const requestStarted = performance.now()
       controller = new AbortController()
 
       const timeout = setTimeout(
@@ -66,9 +74,25 @@ export function useGasFlame(
 
         const online = data.online === true
 
-        setSensorOnline(online)
+setSensorOnline(online)
 
-        if (!online) return
+if (
+  Number.isFinite(data.sensorAgeMs) &&
+  data.sensorAgeMs >= 0
+) {
+  robotDeadline =
+    requestStarted +
+    Math.max(0, ROBOT_TIMEOUT - data.sensorAgeMs)
+} else {
+  // Compatibility with the previous backend version
+  robotDeadline = online
+    ? requestStarted + 5000
+    : 0
+}
+
+setRobotOnline(performance.now() < robotDeadline)
+
+if (!online) return
 
         setGasReady(data.gasReady === true)
         setGasAlert(data.gasAlert === true)
@@ -130,8 +154,9 @@ export function useGasFlame(
       active = false
 
       clearTimeout(timer)
+clearInterval(connectionTimer)
 
-      controller?.abort()
+controller?.abort()
 
     }
 
@@ -185,8 +210,9 @@ export function useGasFlame(
 
     gasReady,
     gasAlert,
-    sensorOnline,
-    lastUpdated,
+   sensorOnline,
+robotOnline,
+lastUpdated,
 
     isGasDetected,
     isFlameDetected,

@@ -67,15 +67,16 @@ const onClearAlerts = useCallback(() => {
     gas,
     flame,
     gasHistory,
-    sensorOnline,
-    isGasDetected,
+sensorOnline,
+robotOnline,
+isGasDetected,
     isFlameDetected,
     hazardDetected,
     syncGasFlame,
   } = useGasFlame(180, false)
 
   // Actual ESP32 connection status
-  const online = sensorOnline
+  const online = robotOnline
 
   // Camera
   const {
@@ -250,8 +251,9 @@ if (Array.isArray(data.alerts)) {
 
     t: {
       mode,
-      online,
-      battery,
+online,
+sensorOnline,
+battery,
       voltage,
       gas,
       flame,
