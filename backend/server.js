@@ -102,17 +102,26 @@ app.post('/api/sensors', requireDevice, (req, res) => {
 
 app.get('/api/sensors/latest', requireAuth, (req, res) => {
 
+  const sensorAgeMs =
+    latestSensorData.updatedAt !== null
+      ? Math.max(
+          0,
+          Date.now() -
+          new Date(latestSensorData.updatedAt).getTime()
+        )
+      : null
+
   const online =
-    latestSensorData.updatedAt !== null &&
-    Date.now() -
-    new Date(latestSensorData.updatedAt).getTime()
-    < 5000;
+    sensorAgeMs !== null &&
+    sensorAgeMs < 5000
 
   res.json({
     ...latestSensorData,
-    online
-  });
-});
+    online,
+    sensorAgeMs
+  })
+
+})
 
 // ==============================
 // AUTHENTICATION MIDDLEWARE
