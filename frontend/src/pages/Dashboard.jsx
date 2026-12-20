@@ -3,15 +3,11 @@ import {
   Building2,
   Cpu,
   BatteryMedium,
-  Radar,
-  Gamepad2,
-  ExternalLink
+  Radar
 } from 'lucide-react'
 
 import { Panel, Badge, Ring } from '../components/ui'
 import RobotHero from '../components/RobotHero'
-
-const REMOTE_URL = import.meta.env.VITE_REMOTE_URL
 
 export default function Dashboard({
   t,
@@ -19,7 +15,6 @@ export default function Dashboard({
   userMode,
   userRole
 }) {
-  const isAdmin = userRole === 'admin'
   const low = t.battery < 20
 
   // Get the mode assigned to the logged-in user
@@ -28,14 +23,6 @@ export default function Dashboard({
       ? 'office'
       : 'house'
 
-  // Open NEXUS Remote Control
-  const openRemoteControl = () => {
-    window.open(
-      REMOTE_URL,
-      '_blank',
-      'noopener,noreferrer'
-    )
-  }
 
   return (
     <div className="grid-dash">
@@ -100,27 +87,6 @@ export default function Dashboard({
     Connected — waiting for fresh sensor data.
   </p>
 )}
-
-          {/* Remote Control Button */}
-          {isAdmin && REMOTE_URL && (
-            <button
-              type="button"
-              className="btn"
-              onClick={openRemoteControl}
-              style={{
-                width: '100%',
-                marginTop: '16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '10px'
-              }}
-            >
-              <Gamepad2 size={18} />
-              Remote Control
-              <ExternalLink size={14} />
-            </button>
-          )}
 
         </Panel>
 
