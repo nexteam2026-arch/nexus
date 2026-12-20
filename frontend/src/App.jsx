@@ -635,7 +635,6 @@ function CustomerApp() {
   t={t}
   setMode={() => {}}
   userMode={accountMode}
-  userRole={currentUser?.role}
 />
 
           )}
