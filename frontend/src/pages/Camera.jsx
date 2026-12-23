@@ -437,7 +437,7 @@ export function CameraPage({ state }) {
               key={streamKey}
               src={CAM_URL}
               title="NEXUS Live CCTV Camera"
-              allow="autoplay; fullscreen"
+              allow="autoplay; fullscreen; local-network-access; local-network"
               allowFullScreen
               className="camera-iframe"
             />
