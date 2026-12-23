@@ -21,7 +21,7 @@ const PORT = process.env.PORT || 5000
 // RFID CONFIGURATION
 // ==============================
 
-let registrationSession = null
+// Registration state is shared in MariaDB.
 
 const REGISTRATION_TIMEOUT = 30000
 const RFID_COOLDOWN = 3000
@@ -798,306 +798,216 @@ app.delete('/api/employees/:id', requireAuth, requireAdmin, async (req, res) => 
 })
 
 // ==============================
-// CHECK REGISTRATION EXPIRY
+// SHARED RFID REGISTRATION STATE (single reader)
 // ==============================
 
-function checkRegistrationExpiry() {
+async function initSharedRfid() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS rfid_registration_state (
+      slot TINYINT UNSIGNED PRIMARY KEY,
+      employee_id VARCHAR(20) NULL,
+      name VARCHAR(120) NULL,
+      owner VARCHAR(64) NULL,
+      status ENUM('idle','waiting','success','failed','expired','cancelled') NOT NULL DEFAULT 'idle',
+      uid VARCHAR(64) NULL,
+      message VARCHAR(255) NULL,
+      expires_at_ms BIGINT UNSIGNED NOT NULL DEFAULT 0
+    ) ENGINE=InnoDB
+  `)
+  await pool.query(`
+    INSERT INTO rfid_registration_state (slot) VALUES (1)
+    ON DUPLICATE KEY UPDATE slot = slot
+  `)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS rfid_scan_cooldown (
+      uid VARCHAR(64) PRIMARY KEY,
+      scanned_at_ms BIGINT UNSIGNED NOT NULL
+    ) ENGINE=InnoDB
+  `)
+  console.log('[RFID] Shared registration state ready')
+}
 
-  if (
-    registrationSession?.status === 'waiting' &&
-    Date.now() >= registrationSession.expiresAt
-  ) {
-    registrationSession.status = 'expired'
+async function rfidDbNow(connection) {
+  const rows = await connection.query(
+    'SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED) AS now_ms'
+  )
+  return Number(rows[0].now_ms)
+}
 
-    registrationSession.message =
-      'Registration timed out'
-
-    console.log('[RFID] Registration expired')
+// Must be called inside a transaction. Existing one-reader architecture:
+// one row serializes registration start, cancel, status and physical scans.
+async function lockRfidSession(connection) {
+  const rows = await connection.query(`
+    SELECT employee_id, name, owner, status, uid, message, expires_at_ms
+    FROM rfid_registration_state WHERE slot = 1 FOR UPDATE
+  `)
+  if (rows.length !== 1) throw new Error('RFID registration state missing')
+  const row = rows[0]
+  const now = await rfidDbNow(connection)
+  if (row.status === 'waiting' && now >= Number(row.expires_at_ms)) {
+    row.status = 'expired'
+    row.message = 'Registration timed out'
+    await connection.query(`
+      UPDATE rfid_registration_state
+      SET status = 'expired', message = ? WHERE slot = 1
+    `, [row.message])
+  }
+  return {
+    employee_id: row.employee_id, name: row.name,
+    owner: row.owner, status: row.status, uid: row.uid,
+    message: row.message, expiresAt: Number(row.expires_at_ms)
   }
 }
 
-// ==============================
-// START RFID REGISTRATION
-// ==============================
+async function withRfidTransaction(work) {
+  const connection = await pool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const result = await work(connection)
+    await connection.commit()
+    return result
+  } catch (error) {
+    await connection.rollback().catch(() => {})
+    throw error
+  } finally {
+    connection.release()
+  }
+}
 
-app.post(
-  '/api/rfid/register/start',
-  requireAuth,
-  requireOffice,
-  async (req, res) => {
+async function rememberSharedRfidScan(connection, uid) {
+  await connection.query(`
+    INSERT INTO rfid_scan_cooldown (uid, scanned_at_ms) VALUES (?, ?)
+    ON DUPLICATE KEY UPDATE scanned_at_ms = VALUES(scanned_at_ms)
+  `, [uid, await rfidDbNow(connection)])
+}
 
-    try {
+async function sharedRfidCooldown(connection, uid) {
+  const rows = await connection.query(
+    'SELECT scanned_at_ms FROM rfid_scan_cooldown WHERE uid = ?', [uid]
+  )
+  if (!rows.length) return false
+  return await rfidDbNow(connection) - Number(rows[0].scanned_at_ms) < RFID_COOLDOWN
+}
 
-      const employee_id = String(
-        req.body.employee_id ?? ''
-      ).trim()
-
-      const name = String(
-        req.body.name ?? ''
-      ).trim()
-
-      if (
-        !/^EMP-\d{5}$/.test(employee_id) ||
-        !name ||
-        name.length > 120
-      ) {
-        return res.status(400).json({
-          message: 'Valid employee ID and name required'
-        })
-      }
-
-      const existing = await pool.query(
-        `SELECT id FROM employees
-         WHERE employee_id = ?
-         LIMIT 1`,
-        [employee_id]
+app.post('/api/rfid/register/start', requireAuth, requireAdmin, async (req, res) => {
+  const employee_id = String(req.body?.employee_id ?? '').trim()
+  const name = String(req.body?.name ?? '').trim()
+  if (!/^EMP-\d{5}$/.test(employee_id) || !name || name.length > 120) {
+    return res.status(400).json({ message: 'Valid employee ID and name required' })
+  }
+  try {
+    const result = await withRfidTransaction(async connection => {
+      const current = await lockRfidSession(connection)
+      const existing = await connection.query(
+        'SELECT id FROM employees WHERE employee_id = ? LIMIT 1', [employee_id]
       )
-
-      if (existing.length > 0) {
-        return res.status(409).json({
-          message: 'Employee ID already exists'
-        })
+      if (existing.length) return { code: 409, body: { message: 'Employee ID already exists' } }
+      if (current.status === 'waiting') {
+        return { code: 409, body: { message: 'Another registration is in progress' } }
       }
-
-      checkRegistrationExpiry()
-
-      if (
-        registrationSession?.status === 'waiting' ||
-        registrationSession?.status === 'processing'
-      ) {
-        return res.status(409).json({
-          message: 'Another registration is in progress'
-        })
+      const session = {
+        employee_id, name, owner: String(req.user.id), status: 'waiting',
+        uid: null, message: 'Tap RFID card on the reader',
+        expiresAt: await rfidDbNow(connection) + REGISTRATION_TIMEOUT
       }
-
-      registrationSession = {
-        employee_id,
-        name,
-        owner: String(req.user.id),
-        status: 'waiting',
-        uid: null,
-        message: 'Tap RFID card on the reader',
-        expiresAt: Date.now() + REGISTRATION_TIMEOUT
-      }
-
-      console.log('================================')
-      console.log('[RFID] REGISTRATION STARTED')
-      console.log(`Employee ID: ${employee_id}`)
-      console.log(`Employee Name: ${name}`)
-      console.log('Waiting for RFID card...')
-      console.log('================================')
-
-      res.json({
-        success: true,
-        message: 'Tap RFID card on the reader',
-        session: registrationSession
-      })
-
-    } catch (error) {
-
-      console.error('[RFID REGISTER ERROR]', error)
-
-      res.status(500).json({
-        message: 'Failed to start registration'
-      })
-
-    }
-  }
-)
-
-// ==============================
-// GET REGISTRATION STATUS
-// ==============================
-
-app.get(
-  '/api/rfid/register/status',
-  requireAuth,
-  requireOffice,
-  (req, res) => {
-
-    checkRegistrationExpiry()
-
-    if (
-      !registrationSession ||
-      registrationSession.owner !== String(req.user.id)
-    ) {
-      return res.json({
-        status: 'idle'
-      })
-    }
-
-    res.json(registrationSession)
-
-  }
-)
-
-// ==============================
-// CANCEL REGISTRATION
-// ==============================
-
-app.post(
-  '/api/rfid/register/cancel',
-  requireAuth,
-  requireOffice,
-  (req, res) => {
-
-    checkRegistrationExpiry()
-
-    if (
-      !registrationSession ||
-      registrationSession.owner !== String(req.user.id)
-    ) {
-      return res.json({
-        success: true,
-        status: 'idle'
-      })
-    }
-
-    if (registrationSession.status === 'processing') {
-      return res.status(409).json({
-        message: 'Registration is being processed'
-      })
-    }
-
-    if (registrationSession.status === 'waiting') {
-
-      registrationSession.status = 'cancelled'
-
-      registrationSession.message =
-        'Registration cancelled'
-
-      console.log('[RFID] Registration cancelled')
-
-    }
-
-    res.json({
-      success: true,
-      status: registrationSession.status
+      await connection.query(`
+        UPDATE rfid_registration_state
+        SET employee_id = ?, name = ?, owner = ?, status = 'waiting',
+            uid = NULL, message = ?, expires_at_ms = ? WHERE slot = 1
+      `, [employee_id, name, session.owner, session.message, session.expiresAt])
+      return { code: 200, body: { success: true, message: session.message, session } }
     })
-
+    return res.status(result.code).json(result.body)
+  } catch (error) {
+    console.error('[RFID REGISTER ERROR]', error)
+    return res.status(500).json({ message: 'Failed to start registration' })
   }
-)
+})
 
-// ==============================
-// RECEIVE RFID CARD SCAN
-// ==============================
+app.get('/api/rfid/register/status', requireAuth, requireAdmin, async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  try {
+    const session = await withRfidTransaction(lockRfidSession)
+    return res.json(session.owner === String(req.user.id) ? session : { status: 'idle' })
+  } catch (error) {
+    console.error('[RFID STATUS ERROR]', error)
+    return res.status(500).json({ message: 'Failed to read registration status' })
+  }
+})
 
-app.post(
-  '/api/rfid/scan',
-  requireDevice,
-  async (req, res) => {
+app.post('/api/rfid/register/cancel', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const body = await withRfidTransaction(async connection => {
+      const session = await lockRfidSession(connection)
+      if (session.owner !== String(req.user.id)) return { success: true, status: 'idle' }
+      if (session.status === 'waiting') {
+        await connection.query(`
+          UPDATE rfid_registration_state
+          SET status = 'cancelled', message = 'Registration cancelled' WHERE slot = 1
+        `)
+        session.status = 'cancelled'
+      }
+      return { success: true, status: session.status }
+    })
+    return res.json(body)
+  } catch (error) {
+    console.error('[RFID CANCEL ERROR]', error)
+    return res.status(500).json({ message: 'Failed to cancel registration' })
+  }
+})
 
-    const uid = String(
-      req.body.uid ?? ''
-    ).trim().toUpperCase()
-
-    if (
-      !/^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$/.test(uid)
-    ) {
-      return res.status(400).json({
-        message: 'Invalid RFID UID'
-      })
+app.post('/api/rfid/scan', requireDevice, async (req, res) => {
+    const uid = String(req.body?.uid ?? '').trim().toUpperCase()
+    if (!/^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$/.test(uid)) {
+      return res.status(400).json({ message: 'Invalid RFID UID' })
     }
-
     console.log(`[RFID] Card scanned: ${uid}`)
-
     let connection
-
     try {
-
-      checkRegistrationExpiry()
-
-      // ==============================
-      // REGISTRATION PROCESSING
-      // ==============================
-
-      if (registrationSession?.status === 'processing') {
-
-        return res.status(409).json({
-          message: 'Registration is being processed'
-        })
-
+      connection = await pool.getConnection()
+      await connection.beginTransaction()
+      const session = await lockRfidSession(connection)
+      // Shared cooldown also protects the registration branch across instances.
+      if (await sharedRfidCooldown(connection, uid)) {
+        await connection.commit()
+        return res.json({ success: true, action: 'ignored', message: 'Duplicate scan ignored' })
       }
 
-      // ==============================
-      // REGISTRATION MODE
-      // ==============================
-
-      if (registrationSession?.status === 'waiting') {
-
-        const session = registrationSession
-
-        session.status = 'processing'
-
+      if (session.status === 'waiting') {
         try {
-
-          await pool.query(
-            `INSERT INTO employees
-             (employee_id, name, uid)
-             VALUES (?, ?, ?)`,
-            [
-              session.employee_id,
-              session.name,
-              uid
-            ]
+          await connection.query(
+            'INSERT INTO employees (employee_id, name, uid) VALUES (?, ?, ?)',
+            [session.employee_id, session.name, uid]
           )
-
-          session.status = 'success'
-          session.uid = uid
-
-          session.message =
-            'RFID card registered successfully'
-
-          // Prevent immediate attendance after registration
-
-          recentScans.set(uid, Date.now())
-
-          console.log('================================')
-          console.log('[RFID] REGISTRATION SUCCESSFUL')
-          console.log(`Employee ID: ${session.employee_id}`)
-          console.log(`Name: ${session.name}`)
-          console.log(`Card UID: ${uid}`)
-          console.log('================================')
-
-          return res.status(201).json({
-            success: true,
-            action: 'registered',
-            employee_id: session.employee_id,
-            name: session.name,
-            uid,
-            message: session.message
-          })
-
         } catch (error) {
-
-          session.status = 'failed'
-
-          session.message =
-            error.code === 'ER_DUP_ENTRY'
-              ? 'Card or employee ID already registered'
-              : 'Registration failed'
-
-          console.error('[RFID REGISTER ERROR]', error)
-
-          return res.status(
-            error.code === 'ER_DUP_ENTRY' ? 409 : 500
-          ).json({
-            success: false,
-            action: 'registration_failed',
-            message: session.message
-          })
-
+          // InnoDB duplicate key aborts the statement, not the transaction.
+          // Other errors roll back through the outer catch.
+          if (error.code !== 'ER_DUP_ENTRY') throw error
+          const message = 'Card or employee ID already registered'
+          await connection.query(`
+            UPDATE rfid_registration_state SET status = 'failed', message = ?
+            WHERE slot = 1
+          `, [message])
+          await connection.commit()
+          return res.status(409).json({ success: false, action: 'registration_failed', message })
         }
-
+        const message = 'RFID card registered successfully'
+        await connection.query(`
+          UPDATE rfid_registration_state SET status = 'success', uid = ?, message = ?
+          WHERE slot = 1
+        `, [uid, message])
+        await rememberSharedRfidScan(connection, uid)
+        await connection.commit()
+        recentScans.set(uid, Date.now())
+        return res.status(201).json({
+          success: true, action: 'registered', employee_id: session.employee_id,
+          name: session.name, uid, message
+        })
       }
 
       // ==============================
       // NORMAL ATTENDANCE MODE
       // ==============================
-
-      connection = await pool.getConnection()
-
-      await connection.beginTransaction()
 
       // Find employee using RFID UID
 
@@ -1242,6 +1152,7 @@ app.post(
         ]
       )
 
+      await rememberSharedRfidScan(connection, uid)
       await connection.commit()
 
       recentScans.set(uid, Date.now())
@@ -1691,6 +1602,7 @@ async function startServer() {
     }
 
     await initDatabase()
+    await initSharedRfid()
 
     app.listen(PORT, '0.0.0.0', () => {
 
