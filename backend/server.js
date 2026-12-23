@@ -889,7 +889,7 @@ async function sharedRfidCooldown(connection, uid) {
   return await rfidDbNow(connection) - Number(rows[0].scanned_at_ms) < RFID_COOLDOWN
 }
 
-app.post('/api/rfid/register/start', requireAuth, requireAdmin, async (req, res) => {
+app.post('/api/rfid/register/start', requireAuth, requireOffice, async (req, res) => {
   const employee_id = String(req.body?.employee_id ?? '').trim()
   const name = String(req.body?.name ?? '').trim()
   if (!/^EMP-\d{5}$/.test(employee_id) || !name || name.length > 120) {
@@ -924,7 +924,7 @@ app.post('/api/rfid/register/start', requireAuth, requireAdmin, async (req, res)
   }
 })
 
-app.get('/api/rfid/register/status', requireAuth, requireAdmin, async (req, res) => {
+app.get('/api/rfid/register/status', requireAuth, requireOffice, async (req, res) => {
   res.set('Cache-Control', 'no-store')
   try {
     const session = await withRfidTransaction(lockRfidSession)
@@ -935,7 +935,7 @@ app.get('/api/rfid/register/status', requireAuth, requireAdmin, async (req, res)
   }
 })
 
-app.post('/api/rfid/register/cancel', requireAuth, requireAdmin, async (req, res) => {
+app.post('/api/rfid/register/cancel', requireAuth, requireOffice, async (req, res) => {
   try {
     const body = await withRfidTransaction(async connection => {
       const session = await lockRfidSession(connection)
