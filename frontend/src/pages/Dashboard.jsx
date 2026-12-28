@@ -8,12 +8,15 @@ import {
 
 import { Panel, Badge, Ring } from '../components/ui'
 import RobotHero from '../components/RobotHero'
+import LiveTalkPanel, { liveTalkVisible } from '../components/LiveTalkPanel'
 
 export default function Dashboard({
   t,
   setMode,
   userMode,
-  userRole
+  userRole,
+  userNexId,
+  apiUrl
 }) {
   const low = t.battery < 20
 
@@ -89,6 +92,8 @@ export default function Dashboard({
 )}
 
         </Panel>
+
+        {liveTalkVisible(userNexId) && <LiveTalkPanel apiUrl={apiUrl} />}
 
         {/* Robot battery */}
         <Panel title="Battery" icon={BatteryMedium}>
