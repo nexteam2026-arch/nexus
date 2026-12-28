@@ -13,7 +13,7 @@ const same = (a,b) => timingSafeEqual(createHash('sha256').update(a).digest(),cr
 const tokenValid = t => typeof t === 'string' && /^[a-f0-9]{64}$/.test(t)
 
 export function installLiveTalk(server, {
-  deviceToken, authenticateSpeaker, browserOrigins, dispatch, clock = Date.now,
+  deviceToken, authenticateSpeaker, reauthorizeSpeaker = null, browserOrigins, dispatch, clock = Date.now,
 }) {
   if (!tokenValid(deviceToken) || typeof authenticateSpeaker !== 'function' ||
       typeof dispatch !== 'function' || !browserOrigins?.length) throw Error('Invalid LiveTalk configuration')
@@ -80,6 +80,24 @@ export function installLiveTalk(server, {
     if(phase!=='idle')send(device,'GAIN '+session+' '+gain)
     send(speaker,'VOLUME '+gain)
   }
+  // The owner lookup is asynchronous in V7. No audio or RPC is accepted
+  // until the role is authenticated; a late DB result cannot revive a socket.
+  async function refreshSpeaker(ws, p) {
+    if (!reauthorizeSpeaker) return true
+    try { return Boolean(await reauthorizeSpeaker(p.auth)) }
+    catch { return false }
+  }
+  function beginStart(ws, p, command) {
+    if (speaker !== ws || peers.get(ws) !== p || phase !== 'idle') return
+    if (clock() >= p.expiresAt) return reject(ws, 'Authentication expired')
+    if (!device) return send(ws, 'DEVICE_OFFLINE')
+    pendingGain=null
+    if(command[1]!==undefined)gain=Number(command[1])
+    phase='starting';started=clock();session=(session%2147483647)+1
+    lastGainAt=clock()
+    send(ws,'VOLUME '+gain)
+    if(!send(device,'START '+session+' '+gain))stop('DEVICE_OFFLINE')
+  }
   function receive(ws,data,binary) {
     const p=peers.get(ws);if(!p)return
     if(binary){
@@ -97,19 +115,22 @@ export function installLiveTalk(server, {
     }
     const msg=String(data)
     if(!p.role){
-      if(clock()>p.deadline || msg.length>4096)return reject(ws,'Authentication required')
+      if(p.authenticating || clock()>p.deadline || msg.length>4096)return reject(ws,'Authentication required')
       if(!p.origin && msg.startsWith('AUTH DEVICE ') && same(msg.slice(12),deviceToken)){
         if(device)return reject(ws,'Device already connected')
         p.role='device';device=ws;send(ws,'AUTH_OK');send(speaker,'DEVICE_ONLINE');return
       }
       if(origins.has(p.origin)&&msg.startsWith('AUTH SPEAKER ')){
-        let auth=null
-        try{auth=authenticateSpeaker(msg.slice(13))}catch{}
-        if(auth && Number.isFinite(auth.expiresAt) && auth.expiresAt>clock()){
+        p.authenticating=true
+        void Promise.resolve().then(()=>authenticateSpeaker(msg.slice(13))).then(auth=>{
+          if(peers.get(ws)!==p)return
+          if(clock()>p.deadline || !auth || !Number.isFinite(auth.expiresAt) || auth.expiresAt<=clock())
+            return reject(ws,'Authentication failed')
           if(speaker)return reject(ws,'Speaker already connected')
-          p.role='speaker';p.expiresAt=auth.expiresAt;speaker=ws
-          send(ws,'AUTH_OK');send(ws,device?'DEVICE_ONLINE':'DEVICE_OFFLINE');send(ws,'VOLUME '+gain);return
-        }
+          p.auth=auth;p.role='speaker';p.expiresAt=auth.expiresAt;p.validatedAt=clock();speaker=ws
+          send(ws,'AUTH_OK');send(ws,device?'DEVICE_ONLINE':'DEVICE_OFFLINE');send(ws,'VOLUME '+gain)
+        }).catch(()=>{if(peers.get(ws)===p)reject(ws,'Authentication failed')})
+        return
       }
       return reject(ws,'Authentication failed')
     }
@@ -124,15 +145,21 @@ export function installLiveTalk(server, {
       if(startCommand){
         if(!device)return send(ws,'DEVICE_OFFLINE')
         if(phase!=='idle')return
-        // Apply the desired initial LiveTalk gain atomically with session start.
-        // Old bench clients sending bare START remain supported.
-        pendingGain=null
-        if(startCommand[1]!==undefined)gain=Number(startCommand[1])
-        phase='starting';started=clock();session=(session%2147483647)+1
-        lastGainAt=clock()
-        send(ws,'VOLUME '+gain)
-        if(!send(device,'START '+session+' '+gain))stop('DEVICE_OFFLINE')
+        // Recheck assignment after a possibly long browser microphone prompt.
+        // STOP/disconnect during lookup invalidates this pending request.
+        if(!reauthorizeSpeaker){beginStart(ws,p,startCommand);return}
+        if(p.pendingStart)return
+        const attempt={at:clock()}
+        p.pendingStart=attempt
+        void refreshSpeaker(ws,p).then(ok=>{
+          if(peers.get(ws)!==p || p.pendingStart!==attempt)return
+          p.pendingStart=null
+          if(!ok)return reject(ws,'Robot access unavailable')
+          p.validatedAt=clock()
+          beginStart(ws,p,startCommand)
+        })
       }else if(msg==='STOP'){
+        p.pendingStart=null
         if(phase==='idle')send(ws,'STOPPED');else stop()
       }else if(/^VOLUME (?:100|[0-9]{1,2})$/.test(msg)){
         const nextGain=Number(msg.slice(7))
@@ -159,7 +186,23 @@ export function installLiveTalk(server, {
     const now=clock()
     for(const [ws,p] of peers){
       if(!p.role&&now>p.deadline)reject(ws,'Authentication timeout')
-      if(p.role==='speaker'&&now>=p.expiresAt)reject(ws,'Authentication expired')
+      if(p.role==='speaker'){
+        if(now>=p.expiresAt){reject(ws,'Authentication expired');continue}
+        if(p.pendingStart&&now-p.pendingStart.at>4000){reject(ws,'Authorization timeout');continue}
+        if(reauthorizeSpeaker&&now-p.validatedAt>=3000){
+          if(p.rechecking){
+            if(now-p.validatedAt>=6000)reject(ws,'Authorization timeout')
+          } else {
+            p.rechecking=true
+            void refreshSpeaker(ws,p).then(ok=>{
+              if(peers.get(ws)!==p)return
+              p.rechecking=false
+              if(!ok)return reject(ws,'Robot access unavailable')
+              p.validatedAt=clock()
+            })
+          }
+        }
+      }
     }
     if(speaker&&pendingGain!==null&&now-lastGainAt>=80){const next=pendingGain;pendingGain=null;applyGain(next)}
     if(phase==='starting'&&now-started>3000)stop('DEVICE_TIMEOUT')
@@ -194,21 +237,5 @@ export function createLocalDispatcher(port,deviceKey){
       chunks.push(Buffer.from(chunk))
     }
     return {status:response.status,body:Buffer.concat(chunks).toString('utf8')}
-  }
-}
-
-// The existing production JWT verifier is injected so the owner binding can be
-// tested without a production database or a real signing secret.
-export function createOwnerAuthenticator(nexId, verify) {
-  const owner=String(nexId||'').trim().toUpperCase()
-  if(!owner||typeof verify!=='function')throw Error('Missing LiveTalk owner')
-  return token=>{
-    try {
-      const user=verify(token)
-      if(!user?.id || !['user','admin'].includes(user.role) ||
-         String(user.nexId||'').trim().toUpperCase()!==owner ||
-         !Number.isFinite(user.exp))return null
-      return {expiresAt:user.exp*1000}
-    } catch{return null}
   }
 }

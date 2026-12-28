@@ -578,3 +578,18 @@
     -webkit-print-color-adjust: exact;
   }
 }
+
+/* V7 physical identity and technician mode controls */
+.tech-device-binding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px;
+  margin: 12px 0;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+}
+.tech-device-binding span { font-size: 0.9rem; }
+.tech-table td:last-child .tech-secondary { margin: 4px; }
+.tech-bound-label { display: inline-block; padding: 4px 8px; font-size: 0.8rem; }
