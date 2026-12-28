@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/technician",
+      "destination": "/index.html"
+    }
+  ]
+}
