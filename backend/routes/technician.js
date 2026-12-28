@@ -3,6 +3,7 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
 import { pool } from '../Config/db.js'
+import { configuredDeviceId, getPhysicalDevice, bindPhysicalDevice, changeRobotMode } from './robotBinding.js'
 
 const router = express.Router()
 
@@ -251,15 +252,6 @@ await connection.query(
 // STEP 3: Commit both records
 await connection.commit()
 
-      // Create customer login account
-      await connection.query(
-        `INSERT INTO users (nex_id, username, password)
-         VALUES (?, ?, ?)`,
-        [cleanId, username.trim(), hashedPassword]
-      )
-
-      await connection.commit()
-
       console.log(
         '[ROBOT REGISTERED]',
         cleanId,
@@ -320,7 +312,8 @@ router.get('/robots', requireTechnician, async (req, res) => {
       ORDER BY r.id DESC
     `)
 
-    return res.json({ robots: rows })
+    const physicalDevice = await getPhysicalDevice(pool, configuredDeviceId())
+    return res.json({ robots: rows, physicalDevice })
 
   } catch (error) {
     console.error('[FETCH ROBOTS]', error)
@@ -328,6 +321,30 @@ router.get('/robots', requireTechnician, async (req, res) => {
     return res.status(500).json({
       message: 'Failed to fetch registered robots.'
     })
+  }
+})
+
+// Technician-only, not customer-editable. Changing the mode retains the
+// same NEX ID, customer credentials, hardware credentials and QR identity.
+router.patch('/robots/:nexId/mode', requireTechnician, async (req, res) => {
+  try {
+    const robot = await changeRobotMode(pool, req.params.nexId, req.body?.mode)
+    return res.json({ robot, message: `${robot.nex_id} is now in ${robot.mode} mode. Sign out and back in on the customer dashboard.` })
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ message:err.message })
+    console.error('[ROBOT MODE UPDATE]', err)
+    return res.status(500).json({ message:'Failed to update robot mode.' })
+  }
+})
+
+router.post('/robots/:nexId/bind-device', requireTechnician, async (req, res) => {
+  try {
+    const physicalDevice = await bindPhysicalDevice(pool, configuredDeviceId(), req.params.nexId)
+    return res.json({ physicalDevice, message:`Physical robot assigned to ${physicalDevice.nex_id}.` })
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ message:err.message })
+    console.error('[PHYSICAL DEVICE ASSIGNMENT]', err)
+    return res.status(500).json({ message:'Failed to assign physical robot.' })
   }
 })
 

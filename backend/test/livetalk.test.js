@@ -3,10 +3,10 @@ import http from 'node:http'
 import { test } from 'node:test'
 import { once } from 'node:events'
 import { WebSocket } from 'ws'
-import { installLiveTalk, createLocalDispatcher, createOwnerAuthenticator } from '../routes/liveTalkTransport.js'
+import { installLiveTalk, createLocalDispatcher } from '../routes/liveTalkTransport.js'
 
 const dt='a'.repeat(64), st='b'.repeat(64), origin='https://test.example'
-async function setup(t,{clock=Date.now}={}){
+async function setup(t,{clock=Date.now,authenticateSpeaker,reauthorizeSpeaker}={}){
   const calls=[]
   const server=http.createServer((req,res)=>{
     const chunks=[];req.on('data',b=>chunks.push(b));req.on('end',()=>{
@@ -22,7 +22,8 @@ async function setup(t,{clock=Date.now}={}){
   const port=server.address().port
   const relay=installLiveTalk(server,{
     deviceToken:dt,browserOrigins:[origin],clock,
-    authenticateSpeaker:token=>token===st?{expiresAt:clock()+60000}:null,
+    authenticateSpeaker:authenticateSpeaker || (token=>token===st?{expiresAt:clock()+60000}:null),
+    reauthorizeSpeaker,
     dispatch:createLocalDispatcher(port,'test-api-key')
   })
   const sockets=[]
@@ -118,17 +119,6 @@ test('desired initial gain begins with START, including mute, and keeps legacy S
   d.ws.send('READY 1');await has(b,'STARTED');b.ws.send('STOP');await has(d,'STOP 1')
   b.ws.send('START 100');await has(d,'START 2 100');await has(b,'VOLUME 100')
 })
-test('only the configured owner with verified JWT claims gets speaker authorization',()=>{
-  const now=Date.now()
-  const auth=createOwnerAuthenticator('NEX-123',token=>{
-    if(token==='valid')return {id:'42',nexId:'NEX-123',role:'user',exp:now/1000+60}
-    if(token==='other')return {id:'43',nexId:'NEX-124',role:'user',exp:now/1000+60}
-    if(token==='admin')return {id:'7',role:'admin',exp:now/1000+60}
-    throw Error('bad JWT')
-  })
-  assert.ok(auth('valid').expiresAt>now)
-  assert.equal(auth('other'),null);assert.equal(auth('admin'),null);assert.equal(auth('bad'),null)
-})
 test('rapid slider changes coalesce to final gain; stale voice cannot play after blocked',async t=>{
   let now=Date.now()
   const {connect}=await setup(t,{clock:()=>now})
@@ -141,5 +131,56 @@ test('rapid slider changes coalesce to final gain; stale voice cannot play after
   d.ws.send('BLOCKED 1');await has(b,'BLOCKED')
   b.ws.send(Buffer.alloc(640));b.ws.send('STOP');await has(b,'STOPPED')
   assert.equal(d.messages.filter(Buffer.isBuffer).length,0)
+  assert.equal(d.ws.readyState,1)
+})
+
+test('async owner authentication denies unassigned accounts without touching device RPC',async t=>{
+  const {connect,calls}=await setup(t,{authenticateSpeaker:async token=>{
+    await new Promise(r=>setTimeout(r,25))
+    return token===st ? {expiresAt:Date.now()+60000,robotId:'1'} : null
+  }})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const wrong=await connect('SPEAKER','other-account')
+  await once(wrong.ws,'close')
+  assert.ok(!wrong.messages.includes('AUTH_OK'))
+  assert.ok(!wrong.messages.includes('DEVICE_ONLINE'))
+  const good=await connect('SPEAKER');await has(good,'DEVICE_ONLINE')
+  d.ws.send('REQ 1 POST /api/sensors\n{}');await has(d,'RES 1 200\n{"success":true}')
+  assert.equal(calls.length,1)
+})
+test('authorization revoked after login prevents START and preserves device socket',async t=>{
+  const {connect}=await setup(t,{reauthorizeSpeaker:async()=>false})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START 30');await once(b.ws,'close')
+  assert.equal(d.messages.some(x=>typeof x==='string'&&x.startsWith('START ')),false)
+  assert.equal(d.ws.readyState,1)
+})
+test('STOP while async authorization is pending cannot cause a late broadcast',async t=>{
+  let resolveCheck
+  const {connect}=await setup(t,{reauthorizeSpeaker:()=>new Promise(r=>{resolveCheck=r})})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START 50');await until(()=>resolveCheck)
+  b.ws.send('STOP');await has(b,'STOPPED')
+  resolveCheck(true)
+  await new Promise(r=>setTimeout(r,60))
+  assert.equal(d.messages.some(x=>typeof x==='string'&&x.startsWith('START ')),false)
+  assert.equal(d.ws.readyState,1)
+})
+test('periodic DB recheck stops live audio on revoked authorization',async t=>{
+  let now=Date.now(), allowed=true
+  const {connect}=await setup(t,{clock:()=>now,reauthorizeSpeaker:async()=>allowed})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START');await has(d,'START 1 50')
+  d.ws.send('READY 1');await has(b,'STARTED')
+  allowed=false
+  // Keep audio timeout from firing before the authorization check.
+  for(let i=0;i<4;i++){
+    now+=800;b.ws.send(Buffer.alloc(640));await new Promise(r=>setTimeout(r,20))
+  }
+  await has(d,'STOP 1')
+  await until(()=>b.ws.readyState===3)
   assert.equal(d.ws.readyState,1)
 })

@@ -17,3 +17,5 @@
 .livetalk-volume output{font-size:13px;font-variant-numeric:tabular-nums;color:var(--accent,#4d8dff)}
 .livetalk-volume input{grid-column:1/-1;width:100%;accent-color:var(--accent,#4d8dff);cursor:pointer;margin:0;min-height:26px}
 .livetalk-note{color:var(--muted,#8493b0);font-size:11px;line-height:1.5;margin:8px 0 0}
+
+.livetalk-mic:disabled { opacity: 0.55; cursor: not-allowed; }

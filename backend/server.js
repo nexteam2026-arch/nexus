@@ -1,6 +1,7 @@
 import express from 'express'
 import { createServer } from 'node:http'
-import { installLiveTalk, createLocalDispatcher, createOwnerAuthenticator } from './routes/liveTalkTransport.js'
+import { installLiveTalk, createLocalDispatcher } from './routes/liveTalkTransport.js'
+import { configuredDeviceId, initPhysicalDevice, findBoundRobotForUser, physicalDeviceOfficeMode, createBoundSpeakerAuthenticator } from './routes/robotBinding.js'
 import cors from 'cors'
 import dotenv from 'dotenv'
 import jwt from 'jsonwebtoken'
@@ -13,6 +14,10 @@ import adminRoutes from './routes/admin.js';
 import technicianRoutes from './routes/technician.js'
 
 dotenv.config()
+
+const physicalDeviceId = configuredDeviceId()
+const lookupPhysicalRobot = user => findBoundRobotForUser(pool, physicalDeviceId, user)
+let authenticateLiveTalkSpeaker = null
 
 const app = express()
 const PORT = process.env.PORT || 5000
@@ -206,7 +211,12 @@ async function requireOffice(req, res, next) {
       })
     }
 
-    if (String(rows[0].mode).toLowerCase() !== 'office') {
+    const assigned = physicalDeviceId ? await lookupPhysicalRobot(req.user) : rows[0]
+    if (!assigned) {
+      return res.status(403).json({ message: 'This account is not assigned to the physical robot' })
+    }
+
+    if (String(assigned.mode).toLowerCase() !== 'office') {
       return res.status(403).json({
         message: 'RFID attendance requires Office mode'
       })
@@ -899,6 +909,11 @@ app.post('/api/rfid/register/start', requireAuth, requireOffice, async (req, res
   }
   try {
     const result = await withRfidTransaction(async connection => {
+      if (physicalDeviceId) {
+        const assigned = await findBoundRobotForUser(connection, physicalDeviceId, req.user, { lock:true })
+        if (String(assigned?.mode || '').toLowerCase() !== 'office')
+          return { code:403, body:{ message:'Physical robot must be assigned to this Office account' } }
+      }
       const current = await lockRfidSession(connection)
       const existing = await connection.query(
         'SELECT id FROM employees WHERE employee_id = ? LIMIT 1', [employee_id]
@@ -968,6 +983,12 @@ app.post('/api/rfid/scan', requireDevice, async (req, res) => {
     try {
       connection = await pool.getConnection()
       await connection.beginTransaction()
+      // One physical reader. Gate the scan inside the same transaction as
+      // RFID mutation so a Home-mode change cannot race a new attendance write.
+      if (!(await physicalDeviceOfficeMode(connection, physicalDeviceId, { lock:true }))) {
+        await connection.commit()
+        return res.json({ success:true, action:'ignored', message:'Attendance disabled outside assigned Office mode' })
+      }
       const session = await lockRfidSession(connection)
       // Shared cooldown also protects the registration branch across instances.
       if (await sharedRfidCooldown(connection, uid)) {
@@ -1571,6 +1592,17 @@ app.use(
 app.use('/api/network', createNetworkRouter(requireAuth, requireAdmin, requireDevice))
 
 // ==============================
+// LIVETALK BUILT-IN FEATURE AVAILABILITY
+// ==============================
+app.get('/api/livetalk/access', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  if (!authenticateLiveTalkSpeaker) return res.json({ available:false, reason:'disabled' })
+  const token = req.headers.authorization?.split(' ')[1]
+  const auth = await authenticateLiveTalkSpeaker(token)
+  return res.json({ available:Boolean(auth), reason:auth ? null : 'unassigned' })
+})
+
+// ==============================
 // ROUTE NOT FOUND
 // ==============================
 
@@ -1605,22 +1637,29 @@ async function startServer() {
 
     await initDatabase()
     await initSharedRfid()
+    await initPhysicalDevice(pool, physicalDeviceId)
 
     const server = createServer(app)
     if (process.env.LIVETALK_ENABLED === 'true') {
-      const nexId = String(process.env.LIVETALK_NEX_ID || '').trim().toUpperCase()
       const browserOrigins = String(process.env.LIVETALK_ALLOWED_ORIGINS || '')
         .split(',').map(s => s.trim()).filter(Boolean)
-      if (!nexId || !browserOrigins.length ||
+      if (!physicalDeviceId || !browserOrigins.length ||
           browserOrigins.some(s => { try { const u=new URL(s); return u.protocol!=='https:' || u.origin!==s } catch { return true } })) {
-        throw new Error('LiveTalk requires one NEX ID and explicit HTTPS browser origins')
+        throw new Error('LiveTalk requires NEXUS_DEVICE_ID and explicit HTTPS browser origins')
       }
+      authenticateLiveTalkSpeaker = createBoundSpeakerAuthenticator(
+        physicalDeviceId,
+        token => jwt.verify(token, process.env.JWT_SECRET, { algorithms:['HS256'] }),
+        lookupPhysicalRobot
+      )
       installLiveTalk(server, {
         deviceToken: process.env.LIVETALK_DEVICE_TOKEN,
         browserOrigins,
-        authenticateSpeaker: createOwnerAuthenticator(nexId, token =>
-          jwt.verify(token, process.env.JWT_SECRET, { algorithms:['HS256'] })
-        ),
+        authenticateSpeaker: authenticateLiveTalkSpeaker,
+        reauthorizeSpeaker: async auth => {
+          const robot = await lookupPhysicalRobot(auth.subject)
+          return Boolean(robot && String(robot.id) === auth.robotId)
+        },
         dispatch: createLocalDispatcher(PORT, RFID_DEVICE_KEY)
       })
       console.log('[LiveTalk] Shared TLS transport enabled for configured robot')

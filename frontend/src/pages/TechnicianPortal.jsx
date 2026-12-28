@@ -37,11 +37,13 @@ export default function TechnicianPortal({
   const [registeredRobot, setRegisteredRobot] = useState(null)
   const [qrImage, setQrImage] = useState('')
   const [robots, setRobots] = useState([])
+  const [physicalDevice, setPhysicalDevice] = useState(null)
 
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [listError, setListError] = useState('')
+  const [listMessage, setListMessage] = useState('')
 
   // ========================================
   // FETCH REGISTERED ROBOTS
@@ -72,6 +74,7 @@ export default function TechnicianPortal({
       }
 
       setRobots(data.robots || [])
+      setPhysicalDevice(data.physicalDevice || null)
 
     } catch (err) {
       setListError(err.message)
@@ -252,6 +255,52 @@ if (!response.ok) {
   // ========================================
   // DOWNLOAD QR
   // ========================================
+
+  async function changeRegisteredMode(robot) {
+    const nextMode = robot.mode === 'Home' ? 'Office' : 'Home'
+    if (loading || !window.confirm(`Change ${robot.nex_id} to ${nextMode} mode? Keep the robot stationary. The customer must sign out and log in again.`)) return
+    setLoading(true)
+    setListError('')
+    setListMessage('')
+    try {
+      const res = await fetch(`${API_URL}/api/technician/robots/${encodeURIComponent(robot.nex_id)}/mode`, {
+        method: 'PATCH',
+        headers: { 'Content-Type':'application/json', Authorization:`Bearer ${token}` },
+        body: JSON.stringify({ mode:nextMode })
+      })
+      if (res.status === 401 || res.status === 403) { onLogout(); return }
+      const data = await res.json()
+      if (!res.ok) throw Error(data.message || 'Unable to change mode.')
+      if (registeredRobot?.nex_id === robot.nex_id) {
+        setRegisteredRobot(data.robot)
+        setQrImage('')
+        try { await generateQr(data.robot) }
+        catch { setError('Mode changed. Use Regenerate QR for an updated edition label.') }
+      }
+      setListMessage(data.message)
+      await fetchRobots()
+    } catch (err) { setListError(err.message) }
+    finally { setLoading(false) }
+  }
+
+  async function assignPhysicalDevice(robot) {
+    if (loading || !window.confirm(`Assign ${physicalDevice?.id} permanently to ${robot.nex_id}? This is the single physical demo robot. Switch its mode instead of reassigning it.`)) return
+    setLoading(true)
+    setListError('')
+    setListMessage('')
+    try {
+      const res = await fetch(`${API_URL}/api/technician/robots/${encodeURIComponent(robot.nex_id)}/bind-device`, {
+        method:'POST', headers:{Authorization:`Bearer ${token}`}
+      })
+      if (res.status === 401 || res.status === 403) { onLogout(); return }
+      const data = await res.json()
+      if (!res.ok) throw Error(data.message || 'Unable to assign device.')
+      setPhysicalDevice(data.physicalDevice)
+      setListMessage(data.message)
+      await fetchRobots()
+    } catch (err) { setListError(err.message) }
+    finally { setLoading(false) }
+  }
 
   function downloadQr() {
     if (!qrImage || !registeredRobot) return
@@ -597,8 +646,19 @@ if (!response.ok) {
 
           </div>
 
+          {physicalDevice && (
+            <div className="tech-device-binding">
+              <strong>{physicalDevice.id}</strong>
+              <span>{physicalDevice.nex_id
+                ? `Physical robot assigned to ${physicalDevice.nex_id}`
+                : physicalDevice.assigned ? 'Existing assignment missing — contact an administrator'
+                : 'Physical robot not yet assigned. Choose its registered NEX ID below.'}</span>
+            </div>
+          )}
+
+          {listMessage && <p className="tech-message tech-success" role="status">{listMessage}</p>}
           {listError && (
-            <p className="tech-message tech-error">
+            <p className="tech-message tech-error" role="alert">
               {listError}
             </p>
           )}
@@ -642,6 +702,21 @@ if (!response.ok) {
                         <QrCode size={15} />
                         Regenerate QR
                       </button>
+                      <button
+                        type="button"
+                        className="tech-secondary"
+                        disabled={loading}
+                        onClick={() => changeRegisteredMode(robot)}
+                      >
+                        {robot.mode === 'Home' ? 'Switch to Office' : 'Switch to Home'}
+                      </button>
+                      {physicalDevice && !physicalDevice.assigned && (
+                        <button type="button" className="tech-secondary" disabled={loading}
+                          onClick={() => assignPhysicalDevice(robot)}>Assign physical robot</button>
+                      )}
+                      {physicalDevice?.nex_id === robot.nex_id && (
+                        <span className="tech-bound-label">Physical robot assigned</span>
+                      )}
 
                     </td>
 
