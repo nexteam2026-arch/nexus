@@ -9,6 +9,11 @@ export const DEVICE_API = new Set([
   'POST /api/network/device/result',
 ])
 const FRAME = 640, MAX_RPC_IN = 8192, MAX_RPC_OUT = 2048, MAX_BACKLOG = 6400
+// TCP and browser scheduling can deliver many 20 ms frames together. Allow
+// up to 800 ms of arrival jitter, not 800 ms of extra relay buffering.
+// Healthy speech averages 50 frames/s. Enforce a separate hard ingress cap.
+const AUDIO_BURST = 40, AUDIO_RATE = 0.060
+const INGRESS_BURST = 64, INGRESS_RATE = 0.080
 const same = (a,b) => timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest())
 const tokenValid = t => typeof t === 'string' && /^[a-f0-9]{64}$/.test(t)
 
@@ -21,7 +26,8 @@ export function installLiveTalk(server, {
   const wss = new WebSocketServer({ noServer:true, maxPayload:MAX_RPC_IN+128, perMessageDeflate:false })
   const peers = new Map()
   let device=null, speaker=null, phase='idle', session=0, started=0, lastFrame=0
-  let rateTime=0, allowance=12, gain=50, lastGainAt=0, pendingGain=null
+  let rateTime=0, allowance=AUDIO_BURST, gain=50, lastGainAt=0, pendingGain=null
+  let received=0, forwarded=0, rateDropped=0, maxGap=0
   function send(ws, msg, audio=false) {
     if (!ws || ws.readyState!==1) return false
     // Never build a long queue of stale voice; keep the API channel available.
@@ -30,24 +36,31 @@ export function installLiveTalk(server, {
     try { ws.send(msg,{binary:Buffer.isBuffer(msg)},e=>{if(e)ws.terminate()}); return true }
     catch { ws.terminate(); return false }
   }
-  function stop(reason='STOPPED') {
+  function stop(reason='STOPPED',cause=reason) {
     if (phase==='idle') return
+    // Only fixed internal reason labels and metrics; no tokens, audio or user data.
+    console.info('[LiveTalk] stop',JSON.stringify({session,phase,reason,cause,
+      received,forwarded,rateDropped,maxGapMs:maxGap,
+      lastFrameGapMs:phase==='live'?Math.max(0,clock()-lastFrame):null}))
     phase='idle';send(device,'STOP '+session);send(speaker,reason)
   }
-  function detach(ws) {
+  function detach(ws,cause='socket-closed') {
     if (!peers.delete(ws)) return
-    if (ws===speaker) { speaker=null;pendingGain=null;stop() }
-    if (ws===device) { device=null;stop('DEVICE_OFFLINE');send(speaker,'DEVICE_OFFLINE') }
+    if (ws===speaker) { speaker=null;pendingGain=null;stop('STOPPED',cause) }
+    if (ws===device) { device=null;stop('DEVICE_OFFLINE',cause);send(speaker,'DEVICE_OFFLINE') }
   }
-  function reject(ws,reason) {detach(ws);ws.close(1008,reason)}
+  function reject(ws,reason) {
+    console.info('[LiveTalk] reject',JSON.stringify({role:peers.get(ws)?.role||'pending',reason}))
+    detach(ws,'rejected: '+reason);ws.close(1008,reason)
+  }
   function acknowledgeDevice(ws, message) {
     const m=/^(READY|BLOCKED|IDLE) ([1-9][0-9]{0,9})$/.exec(message)
     if(!m) return false
     if(Number(m[2])!==session || phase==='idle')return true
     if(m[1]==='READY' && phase==='starting'){
-      phase='live';started=lastFrame=rateTime=clock();allowance=12;send(speaker,'STARTED')
+      phase='live';started=lastFrame=rateTime=clock();allowance=AUDIO_BURST;send(speaker,'STARTED')
     } else if(m[1]==='BLOCKED') stop('BLOCKED')
-    else if(m[1]==='IDLE') stop('STOPPED')
+    else if(m[1]==='IDLE') stop('STOPPED','device-idle')
     return true
   }
   async function rpc(ws,p,msg) {
@@ -94,6 +107,7 @@ export function installLiveTalk(server, {
     pendingGain=null
     if(command[1]!==undefined)gain=Number(command[1])
     phase='starting';started=clock();session=(session%2147483647)+1
+    received=forwarded=rateDropped=maxGap=0
     lastGainAt=clock()
     send(ws,'VOLUME '+gain)
     if(!send(device,'START '+session+' '+gain))stop('DEVICE_OFFLINE')
@@ -103,14 +117,23 @@ export function installLiveTalk(server, {
     if(binary){
       if(ws!==speaker || clock()>=p.expiresAt || data.length!==FRAME)return reject(ws,'Invalid audio')
       const now=clock()
-      allowance=Math.min(12,allowance+Math.max(0,now-rateTime)*0.060);rateTime=now
-      if(allowance<1)return reject(ws,'Audio rate exceeded')
-      allowance--
+      // An independent, per-peer hard cap rejects sustained flooding, even
+      // before START. Modest excess at the playback rate is dropped safely.
+      p.ingress=Math.min(INGRESS_BURST,p.ingress+Math.max(0,now-p.ingressAt)*INGRESS_RATE)
+      p.ingressAt=now
+      if(p.ingress<1)return reject(ws,'Audio rate exceeded')
+      p.ingress--
       // A few in-flight frames can arrive after a local warning blocked the
       // session. Discard them instead of forwarding or losing the reason.
       if(phase!=='live')return
+      received++
+      maxGap=Math.max(maxGap,Math.max(0,now-lastFrame))
       lastFrame=now
-      if(!send(device,Buffer.from(data),true))stop('TIMEOUT')
+      allowance=Math.min(AUDIO_BURST,allowance+Math.max(0,now-rateTime)*AUDIO_RATE);rateTime=now
+      if(allowance<1){rateDropped++;return}
+      allowance--
+      if(!send(device,Buffer.from(data),true))stop('TIMEOUT','device-backpressure')
+      else forwarded++
       return
     }
     const msg=String(data)
@@ -160,7 +183,7 @@ export function installLiveTalk(server, {
         })
       }else if(msg==='STOP'){
         p.pendingStart=null
-        if(phase==='idle')send(ws,'STOPPED');else stop()
+        if(phase==='idle')send(ws,'STOPPED');else stop('STOPPED','speaker-request')
       }else if(/^VOLUME (?:100|[0-9]{1,2})$/.test(msg)){
         const nextGain=Number(msg.slice(7))
         // Coalesce rapid updates while keeping the last requested position.
@@ -175,10 +198,10 @@ export function installLiveTalk(server, {
     const origin=req.headers.origin||''
     if((origin && !origins.has(origin)) || peers.size>=12){socket.destroy();return}
     wss.handleUpgrade(req,socket,head,ws=>{
-      peers.set(ws,{role:null,origin,deadline:clock()+5000,alive:true,busy:false})
+      peers.set(ws,{role:null,origin,deadline:clock()+5000,alive:true,busy:false,ingress:INGRESS_BURST,ingressAt:clock()})
       ws.on('message', (data,binary)=>receive(ws,data,binary))
       ws.on('pong',()=>{const p=peers.get(ws);if(p)p.alive=true})
-      ws.on('close',()=>detach(ws));ws.on('error',()=>detach(ws))
+      ws.on('close',code=>detach(ws,'socket-close-'+code));ws.on('error',()=>detach(ws,'socket-error'))
     })
   }
   server.on('upgrade',upgrade)
@@ -206,12 +229,13 @@ export function installLiveTalk(server, {
     }
     if(speaker&&pendingGain!==null&&now-lastGainAt>=80){const next=pendingGain;pendingGain=null;applyGain(next)}
     if(phase==='starting'&&now-started>3000)stop('DEVICE_TIMEOUT')
-    if(phase==='live'&&(now-lastFrame>1200||now-started>300000))stop('TIMEOUT')
+    if(phase==='live'&&now-lastFrame>1200)stop('TIMEOUT','relay-frame-idle')
+    else if(phase==='live'&&now-started>300000)stop('TIMEOUT','session-limit')
   },100);tick.unref()
   const heart=setInterval(()=>{
     for(const [ws,p] of peers){
-      if(!p.alive){detach(ws);ws.terminate();continue}
-      p.alive=false;try{ws.ping()}catch{detach(ws);ws.terminate()}
+      if(!p.alive){detach(ws,'heartbeat-timeout');ws.terminate();continue}
+      p.alive=false;try{ws.ping()}catch{detach(ws,'heartbeat-error');ws.terminate()}
     }
   },10000);heart.unref()
   return {close(){clearInterval(tick);clearInterval(heart);server.off('upgrade',upgrade);for(const ws of peers.keys())ws.terminate();peers.clear();wss.close()}}
