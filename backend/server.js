@@ -1,4 +1,6 @@
 import express from 'express'
+import { createServer } from 'node:http'
+import { installLiveTalk, createLocalDispatcher, createOwnerAuthenticator } from './routes/liveTalkTransport.js'
 import cors from 'cors'
 import dotenv from 'dotenv'
 import jwt from 'jsonwebtoken'
@@ -1604,7 +1606,26 @@ async function startServer() {
     await initDatabase()
     await initSharedRfid()
 
-    app.listen(PORT, '0.0.0.0', () => {
+    const server = createServer(app)
+    if (process.env.LIVETALK_ENABLED === 'true') {
+      const nexId = String(process.env.LIVETALK_NEX_ID || '').trim().toUpperCase()
+      const browserOrigins = String(process.env.LIVETALK_ALLOWED_ORIGINS || '')
+        .split(',').map(s => s.trim()).filter(Boolean)
+      if (!nexId || !browserOrigins.length ||
+          browserOrigins.some(s => { try { const u=new URL(s); return u.protocol!=='https:' || u.origin!==s } catch { return true } })) {
+        throw new Error('LiveTalk requires one NEX ID and explicit HTTPS browser origins')
+      }
+      installLiveTalk(server, {
+        deviceToken: process.env.LIVETALK_DEVICE_TOKEN,
+        browserOrigins,
+        authenticateSpeaker: createOwnerAuthenticator(nexId, token =>
+          jwt.verify(token, process.env.JWT_SECRET, { algorithms:['HS256'] })
+        ),
+        dispatch: createLocalDispatcher(PORT, RFID_DEVICE_KEY)
+      })
+      console.log('[LiveTalk] Shared TLS transport enabled for configured robot')
+    }
+    server.listen(PORT, '0.0.0.0', () => {
 
       console.log('================================')
       console.log('       NEXUS BACKEND SERVER')

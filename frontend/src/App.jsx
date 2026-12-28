@@ -635,6 +635,8 @@ function CustomerApp() {
   t={t}
   setMode={() => {}}
   userMode={accountMode}
+  userNexId={currentUser?.nexId || currentUser?.nex_id}
+  apiUrl={API_URL}
 />
 
           )}

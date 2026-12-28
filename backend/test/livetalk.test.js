@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { test } from 'node:test'
+import { once } from 'node:events'
+import { WebSocket } from 'ws'
+import { installLiveTalk, createLocalDispatcher, createOwnerAuthenticator } from '../routes/liveTalkTransport.js'
+
+const dt='a'.repeat(64), st='b'.repeat(64), origin='https://test.example'
+async function setup(t,{clock=Date.now}={}){
+  const calls=[]
+  const server=http.createServer((req,res)=>{
+    const chunks=[];req.on('data',b=>chunks.push(b));req.on('end',()=>{
+      assert.equal(req.headers['x-device-key'],'test-api-key')
+      calls.push({method:req.method,path:req.url,body:Buffer.concat(chunks).toString()})
+      res.setHeader('Content-Type','application/json')
+      if(req.url==='/api/network/device/command')res.end('{"command":null}')
+      else if(req.url==='/api/rfid/scan'){res.statusCode=201;res.end('{"success":true}')}
+      else res.end('{"success":true}')
+    })
+  })
+  server.listen(0,'127.0.0.1');await once(server,'listening')
+  const port=server.address().port
+  const relay=installLiveTalk(server,{
+    deviceToken:dt,browserOrigins:[origin],clock,
+    authenticateSpeaker:token=>token===st?{expiresAt:clock()+60000}:null,
+    dispatch:createLocalDispatcher(port,'test-api-key')
+  })
+  const sockets=[]
+  t.after(async()=>{for(const s of sockets)s.terminate();relay.close();await new Promise(r=>server.close(r))})
+  async function connect(role,token=role==='DEVICE'?dt:st,from=role==='SPEAKER'?origin:undefined){
+    let ws=new WebSocket('ws://127.0.0.1:'+port+'/api/livetalk/socket',from?{origin:from}:{})
+    sockets.push(ws)
+    const messages=[]
+    ws.on('message',(data,binary)=>messages.push(binary?Buffer.from(data):String(data)))
+    await once(ws,'open')
+    ws.send('AUTH '+role+' '+token)
+    return {ws,messages}
+  }
+  return {connect,calls}
+}
+async function until(fn,timeout=2500){
+  const end=Date.now()+timeout
+  while(Date.now()<end){let result=fn();if(result)return result;await new Promise(r=>setTimeout(r,5))}
+  throw Error('Timed out waiting for message')
+}
+const has=(p,x)=>until(()=>p.messages.includes(x))
+test('one device socket handles exact API methods and PCM while speech is live',async t=>{
+  // Use controlled time to avoid depending on the speed of the CI machine.
+  let now=Date.now()
+  const {connect,calls}=await setup(t,{clock:()=>now})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('VOLUME 73');await has(b,'VOLUME 73')
+  b.ws.send('START')
+  await has(d,'START 1 73');d.ws.send('READY 1');await has(b,'STARTED')
+  b.ws.send(Buffer.alloc(640,0x55))
+  const audio=await until(()=>d.messages.find(Buffer.isBuffer))
+  assert.deepEqual(audio,Buffer.alloc(640,0x55))
+  d.ws.send('REQ 1 POST /api/sensors\n{"gas":80,"flame":false}')
+  await has(d,'RES 1 200\n{"success":true}')
+  d.ws.send('REQ 2 GET /api/network/device/command\n')
+  await has(d,'RES 2 200\n{"command":null}')
+  d.ws.send('REQ 3 POST /api/rfid/scan\n{"uid":"TEST"}')
+  await has(d,'RES 3 201\n{"success":true}')
+  assert.deepEqual(calls.map(c=>c.path),['/api/sensors','/api/network/device/command','/api/rfid/scan'])
+  now+=100 // explicitly pass the relay's 80 ms volume rate limit
+  b.ws.send('VOLUME 20');await has(d,'GAIN 1 20');await has(b,'VOLUME 20')
+  d.ws.send('BLOCKED 1');await has(b,'BLOCKED');await has(d,'STOP 1')
+  d.ws.send('REQ 4 POST /api/hazards\n{"eventId":"test"}')
+  await has(d,'RES 4 200\n{"success":true}')
+  assert.equal(calls.length,4)
+})
+test('reject wrong tokens, browser device authentication, and unauthorized API routes',async t=>{
+  const {connect,calls}=await setup(t)
+  const bad=await connect('SPEAKER','c'.repeat(64))
+  await once(bad.ws,'close');assert.ok(!bad.messages.includes('AUTH_OK'))
+  const browserDevice=await connect('DEVICE',dt,origin)
+  await once(browserDevice.ws,'close');assert.ok(!browserDevice.messages.includes('AUTH_OK'))
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  d.ws.send('REQ 1 POST /api/auth/login\n{}')
+  await once(d.ws,'close');assert.equal(calls.length,0)
+})
+test('speaker cannot use API RPC; only one speaker and device allowed',async t=>{
+  const {connect,calls}=await setup(t)
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'AUTH_OK')
+  const dup=await connect('DEVICE');await once(dup.ws,'close')
+  const dup2=await connect('SPEAKER');await once(dup2.ws,'close')
+  b.ws.send('REQ 1 POST /api/sensors\n{}');await once(b.ws,'close')
+  assert.equal(calls.length,0)
+  d.ws.send('REQ 2 POST /api/sensors\n{}');await has(d,'RES 2 200\n{"success":true}')
+})
+test('speaker disconnect and idle timeout stop live audio without closing device API',async t=>{
+  const {connect}=await setup(t)
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  let b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START');await has(d,'START 1 50');d.ws.send('READY 1');await has(b,'STARTED')
+  b.ws.close();await has(d,'STOP 1')
+  b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START');await has(d,'START 2 50');d.ws.send('READY 2');await has(b,'STARTED')
+  await has(b,'TIMEOUT');await has(d,'STOP 2')
+  d.ws.send('REQ 1 GET /api/network/device/command\n');await has(d,'RES 1 200\n{"command":null}')
+})
+test('invalid PCM frame closes speaker, then device API still works',async t=>{
+  const {connect}=await setup(t)
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START');await has(d,'START 1 50');d.ws.send('READY 1');await has(b,'STARTED')
+  b.ws.send(Buffer.alloc(100));await once(b.ws,'close');await has(d,'STOP 1')
+  d.ws.send('REQ 1 GET /api/network/device/command\n');await has(d,'RES 1 200\n{"command":null}')
+})
+
+test('desired initial gain begins with START, including mute, and keeps legacy START support',async t=>{
+  const {connect}=await setup(t)
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START 0');await has(d,'START 1 0');await has(b,'VOLUME 0')
+  d.ws.send('READY 1');await has(b,'STARTED');b.ws.send('STOP');await has(d,'STOP 1')
+  b.ws.send('START 100');await has(d,'START 2 100');await has(b,'VOLUME 100')
+})
+test('only the configured owner with verified JWT claims gets speaker authorization',()=>{
+  const now=Date.now()
+  const auth=createOwnerAuthenticator('NEX-123',token=>{
+    if(token==='valid')return {id:'42',nexId:'NEX-123',role:'user',exp:now/1000+60}
+    if(token==='other')return {id:'43',nexId:'NEX-124',role:'user',exp:now/1000+60}
+    if(token==='admin')return {id:'7',role:'admin',exp:now/1000+60}
+    throw Error('bad JWT')
+  })
+  assert.ok(auth('valid').expiresAt>now)
+  assert.equal(auth('other'),null);assert.equal(auth('admin'),null);assert.equal(auth('bad'),null)
+})
+test('rapid slider changes coalesce to final gain; stale voice cannot play after blocked',async t=>{
+  let now=Date.now()
+  const {connect}=await setup(t,{clock:()=>now})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START 22');await has(d,'START 1 22');d.ws.send('READY 1');await has(b,'STARTED')
+  b.ws.send('VOLUME 45');b.ws.send('VOLUME 68')
+  await has(b,'VOLUME_PENDING 68');now+=100
+  await has(d,'GAIN 1 68');assert.ok(!d.messages.includes('GAIN 1 45'))
+  d.ws.send('BLOCKED 1');await has(b,'BLOCKED')
+  b.ws.send(Buffer.alloc(640));b.ws.send('STOP');await has(b,'STOPPED')
+  assert.equal(d.messages.filter(Buffer.isBuffer).length,0)
+  assert.equal(d.ws.readyState,1)
+})

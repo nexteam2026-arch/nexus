@@ -1,0 +1,19 @@
+.livetalk-panel .panel-head { align-items: center; }
+.livetalk-mic {
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  width:100%;min-height:49px;border:1px solid var(--accent, #4d8dff);
+  border-radius:11px;background:var(--accent-soft, rgba(77,141,255,.14));
+  color:var(--text,#e8eefb);font:inherit;font-weight:650;cursor:pointer;
+  transition:background .15s,border-color .15s;
+}
+.livetalk-mic:hover{background:rgba(77,141,255,.25)}
+.livetalk-mic-active{border-color:var(--critical,#f87171);background:rgba(248,113,113,.14);color:var(--critical,#f87171)}
+.livetalk-mic-active:hover{background:rgba(248,113,113,.22)}
+.livetalk-meter{height:5px;background:rgba(132,147,176,.18);border-radius:5px;margin-top:12px;overflow:hidden}
+.livetalk-meter span{display:block;height:100%;background:var(--ok,#34d399);transition:width .09s linear}
+.livetalk-status{font-size:12px;line-height:1.5;color:var(--muted,#8493b0);margin:8px 0 15px;min-height:18px}
+.livetalk-volume{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 12px;align-items:center}
+.livetalk-volume label{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--text,#e8eefb)}
+.livetalk-volume output{font-size:13px;font-variant-numeric:tabular-nums;color:var(--accent,#4d8dff)}
+.livetalk-volume input{grid-column:1/-1;width:100%;accent-color:var(--accent,#4d8dff);cursor:pointer;margin:0;min-height:26px}
+.livetalk-note{color:var(--muted,#8493b0);font-size:11px;line-height:1.5;margin:8px 0 0}
