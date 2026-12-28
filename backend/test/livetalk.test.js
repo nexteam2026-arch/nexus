@@ -184,3 +184,49 @@ test('periodic DB recheck stops live audio on revoked authorization',async t=>{
   await until(()=>b.ws.readyState===3)
   assert.equal(d.ws.readyState,1)
 })
+
+
+test('a delayed 640 ms burst of normal speech does not close the speaker',async t=>{
+  let now=Date.now()
+  const {connect}=await setup(t,{clock:()=>now})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START');await has(d,'START 1 50')
+  d.ws.send('READY 1');await has(b,'STARTED')
+  now+=640
+  for(let i=0;i<32;i++)b.ws.send(Buffer.alloc(640,i))
+  await until(()=>d.messages.filter(Buffer.isBuffer).length===32 || b.ws.readyState===3)
+  assert.equal(b.ws.readyState,1)
+  assert.equal(d.messages.filter(Buffer.isBuffer).length,32)
+  now+=20;b.ws.send(Buffer.alloc(640,32))
+  await until(()=>d.messages.filter(Buffer.isBuffer).length===33)
+  d.ws.send('REQ 1 GET /api/network/device/command\n')
+  await has(d,'RES 1 200\n{"command":null}')
+  b.ws.send('STOP');await has(d,'STOP 1')
+})
+
+
+test('moderate burst overflow drops excess rather than ending speech, and flooding still closes only speaker',async t=>{
+  let now=Date.now()
+  const {connect}=await setup(t,{clock:()=>now})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START');await has(d,'START 1 50')
+  d.ws.send('READY 1');await has(b,'STARTED')
+  now+=800
+  for(let i=0;i<45;i++)b.ws.send(Buffer.alloc(640,i))
+  await until(()=>d.messages.filter(Buffer.isBuffer).length===40)
+  assert.equal(b.ws.readyState,1)
+  // Refill a little, then continue a normal 20 ms frame.
+  now+=20;b.ws.send(Buffer.alloc(640,45))
+  await until(()=>d.messages.filter(Buffer.isBuffer).length===41)
+  // Repeated excessive frames without clock advancement trigger hard ingress cap.
+  const closed=once(b.ws,'close')
+  for(let i=0;i<80;i++)b.ws.send(Buffer.alloc(640))
+  const [code,reason]=await closed
+  assert.equal(code,1008);assert.equal(String(reason),'Audio rate exceeded')
+  await has(d,'STOP 1')
+  d.ws.send('REQ 1 GET /api/network/device/command\n')
+  await has(d,'RES 1 200\n{"command":null}')
+  assert.equal(d.ws.readyState,1)
+})
