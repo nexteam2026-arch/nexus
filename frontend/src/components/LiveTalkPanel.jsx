@@ -50,15 +50,22 @@ export default function LiveTalkPanel({ apiUrl }) {
       if (document.hidden && instance.state.phase !== 'idle') instance.stop('Broadcast stopped in background.')
     }
     const stopPage = () => instance.stop('Broadcast stopped.')
+    const stopOffline = () => {
+      if (instance.state.phase !== 'idle') instance.stop('Network disconnected. Tap to reconnect.')
+    }
     const tokenChanged = e => {
       if (e.key === 'nexus-token' || e.key === null) instance.stop('Sign-in session changed.')
     }
     document.addEventListener('visibilitychange', stopHidden)
     window.addEventListener('pagehide', stopPage)
+    window.addEventListener('offline', stopOffline)
+    document.addEventListener('freeze', stopPage)
     window.addEventListener('storage', tokenChanged)
     return () => {
       document.removeEventListener('visibilitychange', stopHidden)
       window.removeEventListener('pagehide', stopPage)
+      window.removeEventListener('offline', stopOffline)
+      document.removeEventListener('freeze', stopPage)
       window.removeEventListener('storage', tokenChanged)
       instance.dispose()
       if (client.current === instance) client.current = null
