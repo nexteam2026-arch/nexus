@@ -2,6 +2,15 @@
 // deliberate microphone click and closed on stop, navigation or backgrounding.
 // Never put auth tokens in URLs, logs, bundled environment variables or audio.
 const FRAME_BYTES=640, MAX_BUFFERED=6400
+const HEARTBEAT_INTERVAL=5000, HEARTBEAT_TIMEOUT=10000
+const closeMessages=new Map([
+  ['Speaker already connected','LiveTalk is already in use or clearing a previous connection. Try again shortly.'],
+  ['Speaker session expired','LiveTalk session expired. Tap to reconnect.'],
+  ['Authentication expired','Your sign-in expired. Sign in again.'],
+  ['Robot access unavailable','Robot access is no longer available.'],
+  ['Authorization timeout','Robot authorization timed out. Try again.'],
+  ['Audio rate exceeded','Voice transport overloaded. Tap to retry.'],
+])
 const initial={phase:'idle',message:'Tap to speak through NEXUS.',level:0,volume:50}
 
 export class LiveTalkClient {
@@ -12,6 +21,7 @@ export class LiveTalkClient {
     this.source=null;this.node=null;this.timer=null;this.volumeTimer=null
     this.disposed=false;this.authenticated=false;this.online=false
     this.micStarting=false
+    this.leaseSupported=false;this.heartbeatTimer=null;this.awaitingPong=false
   }
   update(patch){
     this.state={...this.state,...patch}
@@ -23,6 +33,23 @@ export class LiveTalkClient {
     this.timer=this.p.setTimeout(()=>{if(this.generation===generation)this.stop(message)},ms)
   }
   send(value){if(this.ws?.readyState!==1)return false;try{this.ws.send(value);return true}catch{return false}}
+  clearHeartbeat(){
+    if(this.heartbeatTimer!==null)this.p.clearTimeout(this.heartbeatTimer)
+    this.heartbeatTimer=null;this.awaitingPong=false
+  }
+  scheduleHeartbeat(generation){
+    this.clearHeartbeat()
+    if(!this.leaseSupported||!this.authenticated)return
+    this.heartbeatTimer=this.p.setTimeout(()=>{
+      if(this.generation!==generation||!this.authenticated)return
+      this.heartbeatTimer=null
+      this.awaitingPong=true
+      if(!this.send('PING')){this.stop('Connection lost. Tap to reconnect.');return}
+      this.heartbeatTimer=this.p.setTimeout(()=>{
+        if(this.generation===generation&&this.awaitingPong)this.stop('LiveTalk connection timed out. Tap to reconnect.')
+      },HEARTBEAT_TIMEOUT)
+    },HEARTBEAT_INTERVAL)
+  }
   setVolume(value){
     const gain=Math.max(0,Math.min(100,Math.round(Number(value))))
     if(!Number.isFinite(gain))return
@@ -54,7 +81,8 @@ export class LiveTalkClient {
       url.protocol='wss:';url.pathname='/api/livetalk/socket';url.search='';url.hash=''
     }catch{this.update({message:'LiveTalk requires the configured secure NEXUS backend.'});return}
     const generation=++this.generation
-    this.authenticated=false;this.online=false;this.micStarting=false
+    this.authenticated=false;this.online=false;this.micStarting=false;this.leaseSupported=false
+    this.clearHeartbeat()
     this.update({phase:'connecting',message:'Connecting to NEXUS…',level:0})
     try{
       // Create/resume AudioContext synchronously in the user click to preserve
@@ -77,6 +105,15 @@ export class LiveTalkClient {
         if(this.generation!==generation||typeof event.data!=='string')return
         const msg=event.data
         if(msg==='AUTH_OK'){this.authenticated=true;return}
+        // Capability negotiation preserves compatibility if the backend is
+        // rolled back to V8. Never send new commands to an old relay.
+        if(msg==='CAPS HEARTBEAT_V1'&&this.authenticated){
+          if(!this.leaseSupported){this.leaseSupported=true;this.scheduleHeartbeat(generation)}
+          return
+        }
+        if(msg==='PONG'&&this.leaseSupported&&this.awaitingPong){
+          this.scheduleHeartbeat(generation);return
+        }
         if(msg==='DEVICE_ONLINE'){
           this.online=true
           if(this.authenticated&&!this.micStarting&&this.state.phase==='connecting'){
@@ -96,7 +133,12 @@ export class LiveTalkClient {
         // selection; current gain travels with START and debounced updates.
       }
       ws.onerror=()=>{if(this.generation===generation)this.stop('Secure connection failed. Try again.')}
-      ws.onclose=()=>{if(this.generation===generation)this.stop(this.authenticated?'Connection closed.':'LiveTalk access unavailable. Sign in or try again.')}
+      ws.onclose=event=>{
+        if(this.generation!==generation)return
+        // Only display recognized protocol reasons, never arbitrary text.
+        this.stop(closeMessages.get(event?.reason)||
+          (this.authenticated?'Connection closed. Tap to reconnect.':'LiveTalk access unavailable. Sign in or try again.'))
+      }
     }catch{this.stop('This browser could not start LiveTalk.')}
   }
   async prepareMic(generation,ctx){
@@ -134,18 +176,23 @@ export class LiveTalkClient {
     }
   }
   stop(message='Broadcast stopped.'){
-    ++this.generation;this.clearTimer()
+    ++this.generation;this.clearTimer();this.clearHeartbeat()
     if(this.volumeTimer!==null){this.p.clearTimeout(this.volumeTimer);this.volumeTimer=null}
     const ws=this.ws
-    if(ws?.readyState===1&&this.authenticated&&['live','starting'].includes(this.state.phase)){
-      try{ws.send('STOP')}catch{}
+    if(ws?.readyState===1&&this.authenticated){
+      // RELEASE frees the server slot even if the TCP close handshake stalls
+      // and also cancels pending permission/authorization. Legacy relay: STOP.
+      try{
+        if(this.leaseSupported)ws.send('RELEASE')
+        else if(['live','starting'].includes(this.state.phase))ws.send('STOP')
+      }catch{}
     }
-    this.ws=null;this.authenticated=false;this.online=false;this.micStarting=false
+    this.ws=null;this.authenticated=false;this.online=false;this.micStarting=false;this.leaseSupported=false
     if(this.node){this.node.port.onmessage=null;try{this.node.disconnect()}catch{};this.node=null}
     if(this.source){try{this.source.disconnect()}catch{};this.source=null}
     if(this.stream){for(const t of this.stream.getTracks()){t.onended=null;t.stop()}this.stream=null}
     if(this.ctx){try{Promise.resolve(this.ctx.close()).catch(()=>{})}catch{};this.ctx=null}
-    if(ws){ws.onopen=ws.onmessage=ws.onerror=ws.onclose=null;try{ws.close()}catch{}}
+    if(ws){ws.onopen=ws.onmessage=ws.onerror=ws.onclose=null;try{ws.close(1000)}catch{}}
     this.update({phase:'idle',level:0,message})
   }
   dispose(){this.disposed=true;this.stop()}

@@ -6,7 +6,7 @@ import { WebSocket } from 'ws'
 import { installLiveTalk, createLocalDispatcher } from '../routes/liveTalkTransport.js'
 
 const dt='a'.repeat(64), st='b'.repeat(64), origin='https://test.example'
-async function setup(t,{clock=Date.now,authenticateSpeaker,reauthorizeSpeaker}={}){
+async function setup(t,{clock=Date.now,authenticateSpeaker,reauthorizeSpeaker,liveness,dispatch}={}){
   const calls=[]
   const server=http.createServer((req,res)=>{
     const chunks=[];req.on('data',b=>chunks.push(b));req.on('end',()=>{
@@ -23,13 +23,13 @@ async function setup(t,{clock=Date.now,authenticateSpeaker,reauthorizeSpeaker}={
   const relay=installLiveTalk(server,{
     deviceToken:dt,browserOrigins:[origin],clock,
     authenticateSpeaker:authenticateSpeaker || (token=>token===st?{expiresAt:clock()+60000}:null),
-    reauthorizeSpeaker,
-    dispatch:createLocalDispatcher(port,'test-api-key')
+    reauthorizeSpeaker,liveness,
+    dispatch:dispatch||createLocalDispatcher(port,'test-api-key')
   })
   const sockets=[]
   t.after(async()=>{for(const s of sockets)s.terminate();relay.close();await new Promise(r=>server.close(r))})
-  async function connect(role,token=role==='DEVICE'?dt:st,from=role==='SPEAKER'?origin:undefined){
-    let ws=new WebSocket('ws://127.0.0.1:'+port+'/api/livetalk/socket',from?{origin:from}:{})
+  async function connect(role,token=role==='DEVICE'?dt:st,from=role==='SPEAKER'?origin:undefined,options={}){
+    let ws=new WebSocket('ws://127.0.0.1:'+port+'/api/livetalk/socket',{...(from?{origin:from}:{}),...options})
     sockets.push(ws)
     const messages=[]
     ws.on('message',(data,binary)=>messages.push(binary?Buffer.from(data):String(data)))
@@ -229,4 +229,232 @@ test('moderate burst overflow drops excess rather than ending speech, and floodi
   d.ws.send('REQ 1 GET /api/network/device/command\n')
   await has(d,'RES 1 200\n{"command":null}')
   assert.equal(d.ws.readyState,1)
+})
+
+
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+test('half-open device with mismatched pong expires; authenticated reconnect restores RPC without restart',async t=>{
+  const {connect}=await setup(t,{liveness:{pingIntervalMs:500,pongTimeoutMs:350}})
+  const dead=await connect('DEVICE',dt,undefined,{autoPong:false})
+  await has(dead,'AUTH_OK')
+  const badPongs=[]
+  dead.ws.on('ping',payload=>{
+    const wrong=Buffer.from(payload);wrong[0]^=1;badPongs.push(wrong);dead.ws.pong(wrong)
+  })
+  const speaker=await connect('SPEAKER');await has(speaker,'DEVICE_ONLINE')
+  speaker.ws.send('START');await has(dead,'START 1 50')
+  dead.ws.send('READY 1');await has(speaker,'STARTED')
+  const closed=once(dead.ws,'close')
+  const duplicate=await connect('DEVICE')
+  const [code,reason]=await once(duplicate.ws,'close')
+  assert.equal(code,1008);assert.equal(String(reason),'Device already connected')
+  assert.equal(dead.ws.readyState,1)
+  await closed;assert.ok(badPongs.length)
+  await has(speaker,'DEVICE_OFFLINE')
+  const recovered=await connect('DEVICE');await has(recovered,'AUTH_OK')
+  recovered.ws.send('REQ 1 POST /api/sensors\n{"gas":42}')
+  await has(recovered,'RES 1 200\n{"success":true}')
+  recovered.ws.send('REQ 2 POST /api/rfid/scan\n{"uid":"TEST"}')
+  await has(recovered,'RES 2 201\n{"success":true}')
+  recovered.ws.send('REQ 3 POST /api/hazards\n{"eventId":"test"}')
+  await has(recovered,'RES 3 200\n{"success":true}')
+  recovered.ws.send('REQ 4 GET /api/network/device/command\n')
+  await has(recovered,'RES 4 200\n{"command":null}')
+  assert.equal(recovered.messages.some(x=>typeof x==='string'&&x.startsWith('START ')),false)
+  assert.equal(recovered.messages.filter(Buffer.isBuffer).length,0)
+})
+test('valid and invalid duplicate credentials cannot replace healthy owners or interrupt active speech',async t=>{
+  const {connect}=await setup(t,{liveness:{pingIntervalMs:120,pongTimeoutMs:500}})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START');await has(d,'START 1 50');d.ws.send('READY 1');await has(b,'STARTED')
+  const candidates=[
+    ['DEVICE','c'.repeat(64),undefined],
+    ['DEVICE',dt,origin],
+    ['SPEAKER','wrong-user',origin],
+    ['DEVICE',dt,undefined],
+    ['SPEAKER',st,origin],
+  ]
+  for(const args of candidates){
+    const c=await connect(...args);await once(c.ws,'close')
+    assert.ok(!c.messages.includes('AUTH_OK'))
+    assert.equal(d.ws.readyState,1);assert.equal(b.ws.readyState,1)
+  }
+  // Several matched native heartbeats, including incumbent probes.
+  for(let i=0;i<5;i++){
+    b.ws.send(Buffer.alloc(640,i));await sleep(100)
+  }
+  await until(()=>d.messages.filter(Buffer.isBuffer).length===5)
+  assert.ok(!d.messages.includes('STOP 1'))
+  d.ws.send('REQ 1 POST /api/network/device/status\n{"connected":true}')
+  await has(d,'RES 1 200\n{"success":true}')
+  b.ws.send('PING');await has(b,'PONG')
+  b.ws.send('RELEASE');await has(d,'STOP 1')
+})
+test('native pongs alone cannot retain a device with no RPC; valid RPC renews the device lease',async t=>{
+  const {connect}=await setup(t,{liveness:{pingIntervalMs:90,pongTimeoutMs:300,deviceIdleMs:550}})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  let heartbeatCount=0;d.ws.on('ping',()=>heartbeatCount++)
+  for(let i=1;i<=5;i++){
+    d.ws.send('REQ '+i+' GET /api/network/device/command\n')
+    await has(d,'RES '+i+' 200\n{"command":null}')
+    await sleep(140)
+  }
+  assert.ok(heartbeatCount>=2);assert.equal(d.ws.readyState,1)
+  await once(d.ws,'close')
+  const recovered=await connect('DEVICE');await has(recovered,'AUTH_OK')
+})
+test('legacy abandoned permission and blocked speaker slots expire even if native pongs continue',async t=>{
+  const {connect}=await setup(t,{liveness:{pingIntervalMs:100,pongTimeoutMs:350,speakerIdleMs:400,speakerReleaseMs:250}})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const abandoned=await connect('SPEAKER');await has(abandoned,'DEVICE_ONLINE')
+  const [,reason1]=await once(abandoned.ws,'close')
+  assert.equal(String(reason1),'Speaker session expired')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START');await has(d,'START 1 50')
+  d.ws.send('BLOCKED 1');await has(b,'BLOCKED');await has(d,'STOP 1')
+  const [,reason2]=await once(b.ws,'close')
+  assert.equal(String(reason2),'Speaker session expired')
+  const next=await connect('SPEAKER');await has(next,'DEVICE_ONLINE')
+  assert.equal(d.ws.readyState,1)
+})
+test('browser app heartbeat expiry terminates a stale live session despite native pongs and incoming PCM',async t=>{
+  const {connect}=await setup(t,{liveness:{pingIntervalMs:90,pongTimeoutMs:350,speakerAppMs:450}})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'CAPS HEARTBEAT_V1')
+  b.ws.send('PING');await has(b,'PONG')
+  b.ws.send('START');await has(d,'START 1 50')
+  d.ws.send('READY 1');await has(b,'STARTED')
+  // PING once, again later to establish a renewable lease, then no app PING.
+  await sleep(220);b.ws.send('PING')
+  await until(()=>b.messages.filter(x=>x==='PONG').length===2)
+  const closed=once(b.ws,'close')
+  for(let i=0;i<8&&b.ws.readyState===1;i++){
+    b.ws.send(Buffer.alloc(640));await sleep(90)
+  }
+  const [,reason]=await closed
+  assert.equal(String(reason),'Speaker session expired')
+  await has(d,'STOP 1')
+  const next=await connect('SPEAKER');await has(next,'DEVICE_ONLINE')
+  assert.equal(d.ws.readyState,1)
+  assert.ok(!d.messages.includes('START 2 50'))
+})
+test('RELEASE frees the slot before old TCP close; late close cannot remove new speaker',async t=>{
+  const {connect}=await setup(t)
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const old=await connect('SPEAKER');await has(old,'DEVICE_ONLINE')
+  old.ws.send('START');await has(d,'START 1 50')
+  d.ws.send('READY 1');await has(old,'STARTED')
+  const oldClosed=once(old.ws,'close')
+  old.ws.pause()
+  old.ws.send('RELEASE');await has(d,'STOP 1')
+  const fresh=await connect('SPEAKER');await has(fresh,'DEVICE_ONLINE')
+  fresh.ws.send('START 30');await has(d,'START 2 30')
+  d.ws.send('READY 2');await has(fresh,'STARTED')
+  old.ws.resume();await oldClosed
+  fresh.ws.send(Buffer.alloc(640,0x24))
+  assert.deepEqual(await until(()=>d.messages.find(Buffer.isBuffer)),Buffer.alloc(640,0x24))
+  assert.equal(fresh.ws.readyState,1)
+  fresh.ws.send('RELEASE');await has(d,'STOP 2')
+})
+test('released speaker pending DB authorization cannot start on a replacement connection',async t=>{
+  let resolveCheck
+  const {connect}=await setup(t,{reauthorizeSpeaker:()=>new Promise(r=>resolveCheck=r)})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const old=await connect('SPEAKER');await has(old,'DEVICE_ONLINE')
+  old.ws.send('START');await until(()=>resolveCheck)
+  const closed=once(old.ws,'close');old.ws.send('RELEASE');await closed
+  const fresh=await connect('SPEAKER');await has(fresh,'DEVICE_ONLINE')
+  resolveCheck(true);await sleep(80)
+  assert.equal(d.messages.some(x=>typeof x==='string'&&x.startsWith('START ')),false)
+  assert.equal(fresh.ws.readyState,1)
+})
+test('device loss cancels pending start so reconnection cannot implicitly broadcast',async t=>{
+  let resolveCheck
+  const {connect}=await setup(t,{reauthorizeSpeaker:()=>new Promise(r=>resolveCheck=r)})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('START');await until(()=>resolveCheck)
+  d.ws.close();await has(b,'DEVICE_OFFLINE')
+  const replacement=await connect('DEVICE');await has(replacement,'AUTH_OK')
+  resolveCheck(true);await sleep(80)
+  assert.equal(replacement.messages.some(x=>typeof x==='string'&&x.startsWith('START ')),false)
+  replacement.ws.send('REQ 1 GET /api/network/device/command\n')
+  await has(replacement,'RES 1 200\n{"command":null}')
+})
+
+
+test('a late device RPC result cannot be delivered to a replacement using the same request ID',async t=>{
+  let resolveOld
+  const {connect}=await setup(t,{dispatch:async(method,path,body)=>{
+    if(body?.old)return await new Promise(r=>resolveOld=r)
+    return {status:200,body:{fresh:true}}
+  }})
+  const old=await connect('DEVICE');await has(old,'AUTH_OK')
+  old.ws.send('REQ 1 POST /api/sensors\n{"old":true}')
+  await until(()=>resolveOld)
+  const closed=once(old.ws,'close');old.ws.close();await closed
+  const fresh=await connect('DEVICE');await has(fresh,'AUTH_OK')
+  fresh.ws.send('REQ 1 POST /api/sensors\n{"old":false}')
+  await has(fresh,'RES 1 200\n{"fresh":true}')
+  resolveOld({status:200,body:{old:true}});await sleep(80)
+  assert.equal(fresh.messages.filter(x=>typeof x==='string'&&x.startsWith('RES 1 ')).length,1)
+})
+test('a late initial authorization result cannot occupy a slot after auth timeout',async t=>{
+  let resolveOld
+  const {connect}=await setup(t,{liveness:{authTimeoutMs:350},authenticateSpeaker:token=>{
+    if(token==='delayed')return new Promise(r=>resolveOld=r)
+    return token===st?{expiresAt:Date.now()+60000}:null
+  }})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const old=await connect('SPEAKER','delayed');await until(()=>resolveOld)
+  const [,reason]=await once(old.ws,'close')
+  assert.equal(String(reason),'Authentication timeout')
+  const fresh=await connect('SPEAKER');await has(fresh,'DEVICE_ONLINE')
+  resolveOld({expiresAt:Date.now()+60000});await sleep(80)
+  fresh.ws.send('START');await has(d,'START 1 50')
+  assert.equal(fresh.ws.readyState,1)
+})
+
+
+test('2495 paced frames survive native heartbeats, speaker keepalive and shared device RPC',async t=>{
+  let now=Date.now()
+  const {connect}=await setup(t,{clock:()=>now,liveness:{pingIntervalMs:100,pongTimeoutMs:1000}})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const b=await connect('SPEAKER');await has(b,'DEVICE_ONLINE')
+  b.ws.send('PING');await has(b,'PONG')
+  b.ws.send('START');await has(d,'START 1 50')
+  d.ws.send('READY 1');await has(b,'STARTED')
+  let sent=0
+  while(sent<2495){
+    const n=Math.min(10,2495-sent);now+=n*20
+    for(let i=0;i<n;i++)b.ws.send(Buffer.alloc(640,(sent+i)%256))
+    sent+=n
+    await until(()=>d.messages.filter(Buffer.isBuffer).length===sent)
+    if(sent%250===0){
+      b.ws.send('PING')
+      const rpc=sent/250
+      d.ws.send('REQ '+rpc+' GET /api/network/device/command\n')
+      await has(d,'RES '+rpc+' 200\n{"command":null}')
+    }
+  }
+  assert.equal(b.ws.readyState,1);assert.equal(d.ws.readyState,1)
+  assert.equal(d.messages.filter(Buffer.isBuffer).length,2495)
+  assert.ok(!d.messages.includes('STOP 1'))
+  b.ws.send('RELEASE');await has(d,'STOP 1')
+})
+
+
+test('unresponsive speaker native heartbeat is reaped without interrupting device RPC',async t=>{
+  const {connect}=await setup(t,{liveness:{pingIntervalMs:120,pongTimeoutMs:350}})
+  const d=await connect('DEVICE');await has(d,'AUTH_OK')
+  const stuck=await connect('SPEAKER',st,origin,{autoPong:false});await has(stuck,'DEVICE_ONLINE')
+  stuck.ws.send('START');await has(d,'START 1 50')
+  d.ws.send('READY 1');await has(stuck,'STARTED')
+  await once(stuck.ws,'close')
+  await has(d,'STOP 1')
+  const fresh=await connect('SPEAKER');await has(fresh,'DEVICE_ONLINE')
+  d.ws.send('REQ 1 POST /api/network/device/status\n{}')
+  await has(d,'RES 1 200\n{"success":true}')
+  assert.equal(d.ws.readyState,1);assert.equal(fresh.ws.readyState,1)
 })
