@@ -14,6 +14,19 @@ import { useAttendance } from './useAttendance'
 
 export { GAS_LIMIT }
 
+// Approximate 12V SLA battery percentage.
+// This is an estimate, not a calibrated state-of-charge measurement.
+const estimateSlaPercentage = (voltage) => {
+  const MIN_VOLTAGE = 11.80
+  const MAX_VOLTAGE = 12.70
+
+  const percentage =
+    ((voltage - MIN_VOLTAGE) /
+      (MAX_VOLTAGE - MIN_VOLTAGE)) * 100
+
+  return Math.round(Math.max(0, Math.min(100, percentage)))
+}
+
 export function useTelemetry() {
 
   // Restore previously selected mode
@@ -123,11 +136,13 @@ isGasDetected,
   data.batteryOnline === true &&
   Number.isFinite(data.batteryVoltage)
 
+const correctedVoltage = hasFreshBatteryReading
+  ? data.batteryVoltage + 0.600
+  : null
+
 setBatteryOnline(hasFreshBatteryReading)
 
-setBatteryVoltage(
-  hasFreshBatteryReading ? data.batteryVoltage : null
-)
+setBatteryVoltage(correctedVoltage)
 
 setBatteryUpdatedAt(
   typeof data.batteryUpdatedAt === 'string'
@@ -135,9 +150,10 @@ setBatteryUpdatedAt(
     : null
 )
 
-// Only accept a separately supplied calibrated percentage.
-// Do not use the old database battery field.
-syncBattery(data.batteryPercent)
+if (correctedVoltage !== null) {
+  syncBattery(estimateSlaPercentage(correctedVoltage))
+}
+
           syncGasFlame({
             ...data,
             online: Boolean(data.sensorOnline),
