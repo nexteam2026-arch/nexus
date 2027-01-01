@@ -10,6 +10,7 @@ import { Panel, Badge, Ring } from '../components/ui'
 import RobotHero from '../components/RobotHero'
 import LiveTalkPanel, { liveTalkVisible } from '../components/LiveTalkPanel'
 
+
 export default function Dashboard({
   t,
   setMode,
@@ -18,17 +19,22 @@ export default function Dashboard({
   userNexId,
   apiUrl
 }) {
+  // Battery percentage and ring colour
   const batteryPercent =
-  typeof t.battery === 'number' && Number.isFinite(t.battery)
-    ? Math.max(0, Math.min(100, t.battery))
-    : null
+    t.batteryOnline &&
+    typeof t.battery === 'number' &&
+    Number.isFinite(t.battery)
+      ? Math.max(0, Math.min(100, t.battery))
+      : null
 
-const batteryTone =
-  batteryPercent === null || batteryPercent >= 59
-    ? 'accent'
-    : batteryPercent >= 10
-      ? 'warn'
-      : 'critical'
+  const batteryTone =
+    batteryPercent === null
+      ? 'accent'
+      : batteryPercent >= 59
+        ? 'accent'
+        : batteryPercent >= 10
+          ? 'warn'
+          : 'critical'
 
   // Get the mode assigned to the logged-in user
   const lockedMode =
@@ -36,8 +42,8 @@ const batteryTone =
       ? 'office'
       : 'house'
 
-
   return (
+
     <div className="grid-dash">
 
       {/* Robot display */}
@@ -105,8 +111,9 @@ const batteryTone =
 
         {liveTalkVisible(userNexId) && <LiveTalkPanel apiUrl={apiUrl} />}
 
-        {/* Robot battery */}
-        <Panel title="Battery" icon={BatteryMedium}>
+
+{/* Robot battery */}
+<Panel title="Battery" icon={BatteryMedium}>
   <div className="battery">
 
     <Ring
@@ -146,6 +153,7 @@ const batteryTone =
     </dl>
   </div>
 </Panel>
+
 
       </aside>
     </div>
