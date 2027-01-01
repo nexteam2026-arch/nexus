@@ -12,6 +12,7 @@ import createNetworkRouter from './routes/network.js'
 import robotRoutes from './routes/robots.js';
 import adminRoutes from './routes/admin.js';
 import technicianRoutes from './routes/technician.js'
+import { createBatteryTelemetry, isValidOptionalBatteryMv } from './batteryTelemetry.js'
 
 dotenv.config()
 
@@ -66,6 +67,8 @@ let latestSensorData = {
   updatedAt: null
 };
 
+const batteryTelemetry = createBatteryTelemetry();
+
 // Receive sensor readings from ESP32
 
 app.post('/api/sensors', requireDevice, (req, res) => {
@@ -74,7 +77,8 @@ app.post('/api/sensors', requireDevice, (req, res) => {
     gas,
     flame,
     gasAlert,
-    gasReady
+    gasReady,
+    batteryMv
   } = req.body;
 
   if (
@@ -83,12 +87,17 @@ app.post('/api/sensors', requireDevice, (req, res) => {
     gas > 4095 ||
     typeof flame !== 'boolean' ||
     typeof gasAlert !== 'boolean' ||
-    typeof gasReady !== 'boolean'
+    typeof gasReady !== 'boolean' ||
+    !isValidOptionalBatteryMv(batteryMv)
   ) {
     return res.status(400).json({
       success: false,
       message: 'Invalid sensor data'
     });
+  }
+
+  if (batteryMv !== undefined && batteryMv !== null) {
+    batteryTelemetry.update(batteryMv);
   }
 
   latestSensorData = {
@@ -124,6 +133,7 @@ app.get('/api/sensors/latest', requireAuth, (req, res) => {
 
   res.json({
     ...latestSensorData,
+    ...batteryTelemetry.snapshot(),
     online,
     sensorAgeMs
   })
@@ -490,6 +500,7 @@ app.get('/api/status', requireAuth, async (req, res) => {
 
     res.json({
       battery: telemetry.battery == null ? null : Number(telemetry.battery),
+      ...batteryTelemetry.snapshot(),
       distance: telemetry.distance == null ? null : Number(telemetry.distance),
       ir: [0, 1, 0],
       gas: sensorOnline ? latestSensorData.gas : null,

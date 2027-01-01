@@ -2770,3 +2770,50 @@ main { min-width: 0; }
   color: #22c55e;
   flex-shrink: 0;
 }
+
+/* NEXUS battery power-up animation */
+
+.ring .ring-bar {
+  transition:
+    stroke-dashoffset 1.25s cubic-bezier(.22,.61,.36,1),
+    stroke .35s ease;
+}
+
+/* 10% to 58% */
+.ring .ring-warn {
+  stroke: #facc15;
+}
+
+/* Blue light sweeping around the battery ring */
+.ring-boot-sweep {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 9;
+  stroke-linecap: round;
+  transform-box: view-box;
+  transform-origin: 60px 60px;
+  filter: drop-shadow(0 0 6px var(--accent));
+
+  animation:
+    nexusBatteryPowerUp 1.35s cubic-bezier(.22,.61,.36,1) forwards;
+}
+
+@keyframes nexusBatteryPowerUp {
+  0% {
+    transform: rotate(0deg);
+    opacity: 0;
+  }
+
+  12% {
+    opacity: 1;
+  }
+
+  85% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: rotate(360deg);
+    opacity: 0;
+  }
+}
