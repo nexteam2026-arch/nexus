@@ -1,24 +1,35 @@
 import { useState, useCallback } from 'react'
 import { clamp, rnd } from './telemetryConfig'
 
-export const calcVoltage = (battery) => 9 + (battery / 100) * 3.6 // 3S pack: 9.0 V to 12.6 V
-
-export function useBattery(initialBattery = 82) {
+export function useBattery(initialBattery = null) {
   const [battery, setBattery] = useState(initialBattery)
 
   const syncBattery = useCallback((nextBattery) => {
-    if (typeof nextBattery === 'number') {
-      setBattery(clamp(nextBattery, 0, 100))
+    if (nextBattery === null || nextBattery === undefined) {
+      setBattery(null)
+      return
+    }
+
+    if (
+      typeof nextBattery === 'number' &&
+      Number.isFinite(nextBattery) &&
+      nextBattery >= 0 &&
+      nextBattery <= 100
+    ) {
+      setBattery(nextBattery)
     }
   }, [])
 
   const simulateBatteryTick = useCallback(() => {
-    setBattery((prev) => clamp(prev - rnd(0, 0.15), 5, 100))
+    setBattery((prev) =>
+      typeof prev === 'number'
+        ? clamp(prev - rnd(0, 0.15), 0, 100)
+        : prev
+    )
   }, [])
 
   return {
     battery,
-    voltage: calcVoltage(battery),
     setBattery,
     syncBattery,
     simulateBatteryTick,

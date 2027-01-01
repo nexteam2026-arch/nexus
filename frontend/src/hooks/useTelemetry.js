@@ -28,6 +28,9 @@ export function useTelemetry() {
   const [distance, setDistance] = useState(120)
   const [ir, setIr] = useState([0, 1, 0])
   const [events, setEvents] = useState([])
+  const [batteryVoltage, setBatteryVoltage] = useState(null)
+  const [batteryOnline, setBatteryOnline] = useState(false)
+  const [batteryUpdatedAt, setBatteryUpdatedAt] = useState(null)
 
   const wasHazard = useRef(false)
   const seenAlertIds = useRef(new Set())
@@ -56,11 +59,10 @@ const onClearAlerts = useCallback(() => {
 
   // Battery
   const {
-    battery,
-    voltage,
-    syncBattery,
-    simulateBatteryTick
-  } = useBattery(82)
+  battery,
+  syncBattery,
+  simulateBatteryTick
+} = useBattery()
 
   // Real-time ESP32 sensors
   const {
@@ -117,7 +119,25 @@ isGasDetected,
             setIr(data.ir)
           }
 
-          syncBattery(data.battery)
+          const hasFreshBatteryReading =
+  data.batteryOnline === true &&
+  Number.isFinite(data.batteryVoltage)
+
+setBatteryOnline(hasFreshBatteryReading)
+
+setBatteryVoltage(
+  hasFreshBatteryReading ? data.batteryVoltage : null
+)
+
+setBatteryUpdatedAt(
+  typeof data.batteryUpdatedAt === 'string'
+    ? data.batteryUpdatedAt
+    : null
+)
+
+// Only accept a separately supplied calibrated percentage.
+// Do not use the old database battery field.
+syncBattery(data.batteryPercent)
           syncGasFlame({
             ...data,
             online: Boolean(data.sensorOnline),
@@ -158,7 +178,8 @@ if (Array.isArray(data.alerts)) {
 }
 
         } catch (error) {
-
+          setBatteryOnline(false)
+          setBatteryVoltage(null)
           console.error(
             'NEXUS telemetry connection:',
             error.message
@@ -251,10 +272,12 @@ if (Array.isArray(data.alerts)) {
 
     t: {
       mode,
-online,
-sensorOnline,
-battery,
-      voltage,
+      online,
+      sensorOnline,
+      battery,
+      batteryVoltage,
+      batteryOnline,
+      batteryUpdatedAt,
       gas,
       flame,
       distance,

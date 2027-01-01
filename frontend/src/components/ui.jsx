@@ -14,16 +14,60 @@ export const Badge = ({ tone = 'neutral', children }) => (
   <span className={`badge badge-${tone}`}><i />{children}</span>
 )
 
-export function Ring({ value, size = 132, tone = 'accent', label, sub }) {
-  const r = 52, c = 2 * Math.PI * r
+export function Ring({
+  value,
+  size = 132,
+  tone = 'accent',
+  label,
+  sub,
+  powerUp = false
+}) {
+  const r = 52
+  const c = 2 * Math.PI * r
+
+  const safeValue = Number.isFinite(value)
+    ? Math.max(0, Math.min(100, value))
+    : 0
+
   return (
-    <div className="ring" style={{ width: size, height: size }}>
+    <div
+      className={`ring ${powerUp ? 'ring-powerup' : ''}`}
+      style={{ width: size, height: size }}
+    >
       <svg viewBox="0 0 120 120">
-        <circle cx="60" cy="60" r={r} className="ring-track" />
-        <circle cx="60" cy="60" r={r} className={`ring-bar ring-${tone}`}
-          strokeDasharray={c} strokeDashoffset={c * (1 - value / 100)} />
+
+        <circle
+          cx="60"
+          cy="60"
+          r={r}
+          className="ring-track"
+        />
+
+        <circle
+          cx="60"
+          cy="60"
+          r={r}
+          className={`ring-bar ring-${tone}`}
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - safeValue / 100)}
+        />
+
+        {powerUp && (
+          <circle
+            cx="60"
+            cy="60"
+            r={r}
+            className="ring-boot-sweep"
+            strokeDasharray={`${c * 0.16} ${c}`}
+          />
+        )}
+
       </svg>
-      <div><strong>{label}</strong><span>{sub}</span></div>
+
+      <div>
+        <strong>{label}</strong>
+        <span>{sub}</span>
+      </div>
     </div>
   )
 }

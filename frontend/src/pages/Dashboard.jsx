@@ -18,7 +18,17 @@ export default function Dashboard({
   userNexId,
   apiUrl
 }) {
-  const low = t.battery < 20
+  const batteryPercent =
+  typeof t.battery === 'number' && Number.isFinite(t.battery)
+    ? Math.max(0, Math.min(100, t.battery))
+    : null
+
+const batteryTone =
+  batteryPercent === null || batteryPercent >= 59
+    ? 'accent'
+    : batteryPercent >= 10
+      ? 'warn'
+      : 'critical'
 
   // Get the mode assigned to the logged-in user
   const lockedMode =
@@ -97,23 +107,45 @@ export default function Dashboard({
 
         {/* Robot battery */}
         <Panel title="Battery" icon={BatteryMedium}>
-          <div className="battery">
-            <Ring
-              value={t.battery}
-              tone={low ? 'critical' : 'accent'}
-              label={`${Math.round(t.battery)}%`}
-              sub="charge"
-            />
+  <div className="battery">
 
-            <dl className="kv col">
-              <dt>Pack voltage</dt>
-              <dd>{t.voltage.toFixed(1)} V</dd>
+    <Ring
+      value={batteryPercent ?? 0}
+      tone={batteryTone}
+      label={
+        batteryPercent === null
+          ? '--%'
+          : `${Math.round(batteryPercent)}%`
+      }
+      sub="charge"
+      powerUp
+    />
 
-              <dt>Configuration</dt>
-              <dd>3S2P Li-ion</dd>
-            </dl>
-          </div>
-        </Panel>
+    <dl className="kv col">
+
+      <dt>Pack voltage</dt>
+      <dd>
+        {t.batteryOnline &&
+         Number.isFinite(t.batteryVoltage)
+          ? `${t.batteryVoltage.toFixed(2)} V`
+          : 'Unavailable'}
+      </dd>
+
+      <dt>Configuration</dt>
+      <dd>12V 7Ah SLA</dd>
+
+      <dt>Connection</dt>
+      <dd>
+        {t.batteryOnline
+          ? 'Live'
+          : t.batteryUpdatedAt
+            ? 'Stale'
+            : 'Waiting for Rover'}
+      </dd>
+
+    </dl>
+  </div>
+</Panel>
 
       </aside>
     </div>
